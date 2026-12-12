@@ -799,7 +799,7 @@ function chooseHTML(logo){
 // directly in OneDrive, so it works on phones too. Opened as a file on a PC, it uses the folder on that PC as before.
 // The folder is reached through small stand-ins that behave like the browser's folder handles, so saving,
 // combining changes from other devices, backups and photos all run through the same code as the PC version.
-const MS_CLIENT_ID='';   // Application (client) ID from the Microsoft app registration
+const MS_CLIENT_ID='f2524286-8c5f-47ac-b1b5-a682577ec2f6';   // Application (client) ID from the Microsoft app registration
 const MS_AUTH='https://login.microsoftonline.com/common/oauth2/v2.0',GRAPH='https://graph.microsoft.com/v1.0';
 const MS_SCOPE='Files.ReadWrite.All User.Read offline_access openid profile';
 const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}};
