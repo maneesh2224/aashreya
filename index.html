@@ -85,7 +85,7 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 <script>
 /* ============ DATA (shared database) ============ */
 const DEF={company:'AASHREYA FINANCE',address:'',phone:'',licence:'',rate:1.5,penalty:1,ltv:75,tenure:12,auctionDays:30,gold24:0,prefix:'GL',nextNo:1,openingCash:0,feeDefault:0,lastBackup:'',logo:'',autoLogout:30,rate2:'',rate3:'',rate4:'',locations:'Main Safe\nLocker 1',lastVerified:''};
-const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts'];
+const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts','parties','prepaids'];
 let db={settings:Object.assign({},DEF)};COLS.forEach(c=>db[c]=[]);
 const maps={};COLS.forEach(c=>maps[c]=new Map());
 const synced={},pend={},chain={};           // synced: last JSON known to be in the store; pend: unfinished writes per doc
@@ -1122,7 +1122,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='13-12-2026 23:00';
+const APP_BUILD='13-12-2026 23:43';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1136,6 +1136,153 @@ if(WEB){
   try{const u=new URL(location.href);if(u.searchParams.has('v')&&!u.searchParams.has('code')){u.searchParams.delete('v');history.replaceState(null,'',u.pathname+(u.search||'')+u.hash)}}catch(e){}
   setTimeout(checkUpdate,8000);setInterval(checkUpdate,5*60000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
+}
+/* ============ PARTIES (ACCOUNTS PAYABLE) ============ */
+// The chart of accounts has one "Accounts Payable" account. Each party's bills and payments are posted to it with the
+// party's name on the line, so the chart shows one total while Accounts › Parties shows every party separately.
+const AP='a_ap';
+const partyName=id=>{const p=maps.parties.get(id);return p?p.name:'(deleted party)'};
+function partyOptions(sel){return`<option value="">— choose party —</option>`+db.parties.filter(p=>p.active!==false||p.id===sel).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('')}
+function ensureAP(){ // older saved charts get the new system accounts added once (fixed ids, safe on several devices)
+  if(!db.accounts.length)return false;let n=false;
+  for(const k of ['ap','prepaid'])if(!maps.accounts.has(SA(k))){const a=mkAcc(DEFAULT_CHART.find(x=>x[0]===k));let c=+a.code;while(db.accounts.some(x=>String(x.code)===String(c)))c++;a.code=String(c);addDoc('accounts',a);n=true}
+  return n;
+}
+function syncAPOpen(){ // the Accounts Payable opening balance is the total of the parties' opening balances
+  const a=maps.accounts.get(AP);if(!a)return;const s=r2(db.parties.reduce((t,p)=>t+(+p.open||0),0));if(a.open!==s)a.open=s;
+}
+function partyLines(id){ // every posting to Accounts Payable for this party, oldest first; credit = owed to the party
+  const out=[];
+  for(const v of db.vouchers)for(const x of (v.lines||[]))if(x.a===AP&&x.p===id)out.push({date:v.date,no:v.no,type:(VT[v.type]||['','Voucher'])[1],narr:v.narr||'',dr:+x.dr||0,cr:+x.cr||0,vid:v.id});
+  for(const q of db.prepaids)if(q.src===AP&&q.p===id)out.push({date:q.paid,no:'PP',type:'Prepaid expense',narr:q.name,dr:0,cr:+q.amount||0});
+  return out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.no).localeCompare(b.no));
+}
+function partyBal(id,upto){const p=maps.parties.get(id);let b=+(p&&p.open)||0,bills=0,paid=0;for(const x of partyLines(id)){if(upto&&x.date>upto)continue;b+=x.cr-x.dr;bills+=x.cr;paid+=x.dr}return{open:+(p&&p.open)||0,bills:r2(bills),paid:r2(paid),bal:r2(b)}}
+function partiesHTML(){
+  const q=(state.pQ||'').toLowerCase(),L=db.parties.slice().sort((a,b)=>String(a.name).localeCompare(b.name)).filter(p=>!q||(p.name+' '+(p.phone||'')).toLowerCase().includes(q));
+  let tot={open:0,bills:0,paid:0,bal:0};
+  const rows=L.map(p=>{const b=partyBal(p.id);['open','bills','paid','bal'].forEach(k=>tot[k]+=b[k]);const I=esc(p.id);
+    return`<tr${p.active===false?' style="opacity:.55"':''}><td><b>${esc(p.name)}</b>${p.phone?`<br><small style="color:var(--mut)">${esc(p.phone)}</small>`:''}</td><td class="n">${fmt(b.open)}</td><td class="n">${fmt(b.bills)}</td><td class="n">${fmt(b.paid)}</td><td class="n"><b>${fmt(Math.abs(b.bal))}</b> ${b.bal<0?'<small>advance</small>':''}</td>
+    <td><button class="sm" onclick="partyStatement('${I}')">Statement</button> <button class="sec sm" onclick="state.vParty='${I}';newVoucher('bill')">+ Bill</button> <button class="sec sm" onclick="state.vParty='${I}';newVoucher('payment')">Pay</button> <button class="sec sm" onclick="editParty('${I}')">Edit</button></td></tr>`}).join('');
+  const apBal=(()=>{const b=balances(today()).get(AP)||0;return r2(-b)})();
+  return`<p style="color:var(--mut);margin-top:0">Parties you owe money to (suppliers, landlord, service providers). In the chart of accounts they appear as one line, <b>Accounts Payable</b>; here each party is shown separately. Enter a party's bill with <b>+ Bill</b> and a payment to them with <b>Pay</b>.</p>
+  <div class="tools"><button onclick="editParty()">+ Add party</button><button class="sec" onclick="state.vParty='';newVoucher('bill')">+ Party bill</button></div>
+  <div class="row"><div><label for="pQ">Search</label><input id="pQ" value="${esc(state.pQ||'')}" placeholder="Name or phone" oninput="state.pQ=this.value;clearTimeout(window.__pq);window.__pq=setTimeout(()=>{refresh();const e=$('#pQ');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length)}},300)"></div></div>
+  <div class="card tw" style="margin-top:12px"><table><thead><tr><th>Party</th><th class="n">Opening</th><th class="n">Bills</th><th class="n">Paid</th><th class="n">Balance payable</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="6" style="color:var(--mut)">No parties yet. Press "+ Add party".</td></tr>'}</tbody>
+  ${L.length?`<tfoot><tr><td><b>Total</b></td><td class="n">${fmt(tot.open)}</td><td class="n">${fmt(tot.bills)}</td><td class="n">${fmt(tot.paid)}</td><td class="n"><b>${fmt(tot.bal)}</b></td><td></td></tr></tfoot>`:''}</table></div>
+  ${!q&&L.length?(Math.abs(tot.bal-apBal)>0.5?`<div class="warn">The parties' total (${money(tot.bal)}) differs from the Accounts Payable account (${money(apBal)}). Some journal lines on Accounts Payable have no party. Open them in Vouchers and choose the party.</div>`:`<small style="color:var(--mut)">The total agrees with Accounts Payable in the chart of accounts (${money(apBal)}).</small>`):''}`;
+}
+function editParty(id){if(!need('admin'))return;
+  const p=id?maps.parties.get(id):{name:'',phone:'',addr:'',gstin:'',open:0,note:'',active:true};if(!p)return;
+  openModal(`<h2>${id?'Edit':'Add'} party</h2><div class="row">
+  <div><label for="ptName">Party name *</label><input id="ptName" value="${esc(p.name)}"></div><div><label for="ptPhone">Phone</label><input id="ptPhone" value="${esc(p.phone||'')}"></div>
+  <div><label for="ptGst">GSTIN / PAN</label><input id="ptGst" value="${esc(p.gstin||'')}"></div>
+  <div style="grid-column:1/-1"><label for="ptAddr">Address</label><input id="ptAddr" value="${esc(p.addr||'')}"></div>
+  <div><label for="ptOpen">Opening balance payable (₹)</label><input id="ptOpen" type="number" step="0.01" value="${esc(p.open||0)}"></div>
+  <div><label for="ptAct">Status</label><select id="ptAct"><option value="1">Active</option><option value="0" ${p.active===false?'selected':''}>Inactive</option></select></div>
+  <div style="grid-column:1/-1"><label for="ptNote">Note</label><input id="ptNote" value="${esc(p.note||'')}"></div></div>
+  <small style="color:var(--mut)">Opening balance: what you already owed this party before you started using this software (enter a minus amount if they owe you an advance).</small>
+  <div id="ptErr" class="err"></div><div class="tools"><button onclick="saveParty('${id?esc(id):''}')">Save</button>${id&&!partyLines(id).length?`<button class="red" onclick="delParty('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>`);
+}
+function saveParty(id){if(!need('admin'))return;
+  const e=m=>{$('#ptErr').textContent=m};if(boot!=='ready')return e('Still connecting. Try again in a moment.');
+  const name=$('#ptName').value.trim();if(!name)return e('Enter the party name.');
+  if(db.parties.some(p=>p.id!==id&&String(p.name).trim().toLowerCase()===name.toLowerCase()))return e('A party named "'+name+'" already exists.');
+  const o={name,phone:$('#ptPhone').value.trim(),gstin:$('#ptGst').value.trim(),addr:$('#ptAddr').value.trim(),open:r2(parseFloat($('#ptOpen').value)||0),note:$('#ptNote').value.trim(),active:$('#ptAct').value==='1'};
+  seedChart();ensureAP();
+  if(id){const p=maps.parties.get(id);if(!p)return e('Party not found.');Object.assign(p,o)}else addDoc('parties',Object.assign({id:uid(),created:today(),by:curUser?curUser.username:''},o));
+  syncAPOpen();save();closeModal();toast('Party saved');refresh();
+}
+async function delParty(id){if(!need('admin'))return;if(partyLines(id).length)return;
+  if(!await ask('Delete this party? It has no bills or payments.','Delete'))return;
+  maps.parties.delete(id);db.parties=[...maps.parties.values()];syncAPOpen();save();closeModal();refresh();
+}
+function partyStatement(id){
+  const p=maps.parties.get(id);if(!p)return;let b=+p.open||0;
+  const rows=partyLines(id).map(x=>{b=r2(b+x.cr-x.dr);return`<tr><td>${dmy(x.date)}</td><td>${esc(x.no)}</td><td>${esc(x.type)}</td><td>${esc(x.narr)}</td><td style="text-align:right">${x.dr?fmt(x.dr):''}</td><td style="text-align:right">${x.cr?fmt(x.cr):''}</td><td style="text-align:right">${fmt(Math.abs(b))} ${b<0?'Dr':'Cr'}</td></tr>`}).join('');
+  showDoc(`${head()}<h3>PARTY STATEMENT</h3><p><b>${esc(p.name)}</b>${p.phone?' · '+esc(p.phone):''}${p.gstin?' · '+esc(p.gstin):''}<br>${esc(p.addr||'')}</p>
+  <table style="width:100%;border-collapse:collapse"><tr><th>Date</th><th>No</th><th>Type</th><th>Narration</th><th>Paid (Dr)</th><th>Bill (Cr)</th><th>Balance</th></tr>
+  <tr><td colspan="6">Opening balance</td><td style="text-align:right">${fmt(Math.abs(+p.open||0))} ${(+p.open||0)<0?'Dr':'Cr'}</td></tr>${rows}
+  <tr><td colspan="6"><b>Balance payable as on ${dmy(today())}</b></td><td style="text-align:right"><b>${fmt(Math.abs(b))} ${b<0?'Dr (advance)':'Cr'}</b></td></tr></table>`,'party-'+String(p.name).replace(/[^A-Za-z0-9]+/g,'-')+'.html');
+}
+function apPartyRow(sel,show){return`<div id="vPartyBox" style="${show?'':'display:none'}"><label for="vParty">Party *</label><select id="vParty">${partyOptions(sel)}</select><small><a href="javascript:void 0" onclick="quickParty()">+ New party</a></small></div>`}
+function quickParty(){ // add a party without leaving the voucher
+  const box=$('#vPartyBox');if(!box||$('#qpBox'))return;
+  box.insertAdjacentHTML('beforeend',`<div id="qpBox" class="row" style="margin-top:6px"><div><input id="qpName" placeholder="New party name"></div><div><button class="sm" onclick="saveQuickParty()">Add</button></div></div>`);
+  $('#qpName').focus();
+}
+function saveQuickParty(){if(!need('admin'))return;
+  const name=($('#qpName').value||'').trim();if(!name){toast('Enter the party name');return}
+  let p=db.parties.find(x=>String(x.name).trim().toLowerCase()===name.toLowerCase());
+  if(!p){seedChart();ensureAP();p={id:uid(),name,phone:'',addr:'',gstin:'',open:0,note:'',active:true,created:today(),by:curUser?curUser.username:''};addDoc('parties',p);save()}
+  $('#vParty').innerHTML=partyOptions(p.id);const q=$('#qpBox');if(q)q.remove();toast('Party "'+p.name+'" added');
+}
+/* ============ PREPAID EXPENSES (allocated month by month) ============ */
+// Pay in advance (rent for a year, insurance, AMC): the payment goes to the Prepaid Expenses asset, and each month the
+// app moves one month's share to the expense account automatically. Entries are built from these records, like loans.
+const PP='a_prepaid';
+function ppSchedule(q){ // [{date,amt}] one per month, the last one takes the rounding difference
+  const n=Math.max(1,parseInt(q.months)||1),A=+q.amount||0,each=Math.floor(A/n*100)/100,out=[];
+  for(let k=0;k<n;k++)out.push({date:addMonths(q.start,k),amt:k===n-1?r2(A-each*(n-1)):each});
+  return out;
+}
+function ppStatus(q,d){d=d||today();const s=ppSchedule(q);let done=0,cnt=0;for(const x of s)if(x.date<=d){done+=x.amt;cnt++}
+  const nx=s.find(x=>x.date>d);return{alloc:r2(done),left:r2((+q.amount||0)-done),cnt,n:s.length,next:nx?nx.date:'',each:s[0]?s[0].amt:0}}
+function ppEntries(){
+  const E=[];
+  for(const q of db.prepaids){
+    const src=q.src||SA('cash'),srcL={a:src,dr:0,cr:r2(+q.amount||0)};if(src===AP&&q.p)srcL.p=q.p;
+    E.push({date:q.paid,ref:'PP',narr:'Prepaid: '+q.name+(src===AP&&q.p?' — '+partyName(q.p):''),lines:[{a:PP,dr:r2(+q.amount||0),cr:0},srcL],ppid:q.id});
+    ppSchedule(q).forEach((x,k,arr)=>E.push({date:x.date,ref:'PP',narr:`${q.name}: month ${k+1} of ${arr.length} charged to expense`,lines:[{a:q.exp,dr:x.amt,cr:0},{a:PP,dr:0,cr:x.amt}],ppid:q.id}));
+  }
+  return E;
+}
+function prepaidHTML(){
+  const L=db.prepaids.slice().sort((a,b)=>String(b.paid).localeCompare(a.paid));let tA=0,tD=0,tL=0;
+  const rows=L.map(q=>{const s=ppStatus(q);tA+=+q.amount||0;tD+=s.alloc;tL+=s.left;const I=esc(q.id);
+    return`<tr><td><b>${esc(q.name)}</b><br><small style="color:var(--mut)">${esc(accName(q.exp))}</small></td><td>${dmy(q.paid)}</td><td class="n">${fmt(q.amount)}</td><td>${s.n} months from ${dmy(q.start)}<br><small style="color:var(--mut)">${fmt(s.each)} per month</small></td>
+    <td class="n">${fmt(s.alloc)}<br><small style="color:var(--mut)">${s.cnt} of ${s.n}</small></td><td class="n"><b>${fmt(s.left)}</b></td><td>${s.next?dmy(s.next):'<span class="b closed">Done</span>'}</td>
+    <td><button class="sm" onclick="ppView('${I}')">Schedule</button> <button class="sec sm" onclick="editPrepaid('${I}')">Edit</button></td></tr>`}).join('');
+  const bal=r2(balances(today()).get(PP)||0);
+  return`<p style="color:var(--mut);margin-top:0">Expenses paid in advance, such as a year's rent or insurance. The payment is kept in <b>Prepaid Expenses</b> (an asset) and one month's share is moved to the expense account automatically on the same date each month.</p>
+  <div class="tools"><button onclick="editPrepaid()">+ Add prepaid expense</button></div>
+  <div class="card tw"><table><thead><tr><th>Expense</th><th>Paid on</th><th class="n">Amount</th><th>Spread over</th><th class="n">Charged so far</th><th class="n">Still prepaid</th><th>Next month</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="8" style="color:var(--mut)">No prepaid expenses yet.</td></tr>'}</tbody>
+  ${L.length?`<tfoot><tr><td colspan="2"><b>Total</b></td><td class="n">${fmt(tA)}</td><td></td><td class="n">${fmt(tD)}</td><td class="n"><b>${fmt(tL)}</b></td><td colspan="2"></td></tr></tfoot>`:''}</table></div>
+  ${L.length?(Math.abs(bal-tL)>0.5?`<div class="warn">Prepaid Expenses in the chart (${money(bal)}) differs from this list (${money(tL)}) because of vouchers posted to that account by hand.</div>`:`<small style="color:var(--mut)">Agrees with Prepaid Expenses in the chart of accounts (${money(bal)}).</small>`):''}`;
+}
+function editPrepaid(id){if(!need('admin'))return;
+  const q=id?maps.prepaids.get(id):{name:'',exp:SA('rent'),amount:'',paid:today(),start:today(),months:12,src:state.acc||SA('cash'),p:'',note:''};if(!q)return;
+  const srcOpts=cbOptions(q.src)+`<option value="${AP}" ${q.src===AP?'selected':''}>On credit — Accounts Payable (party)</option>`;
+  openModal(`<h2>${id?'Edit':'Add'} prepaid expense</h2><div class="row">
+  <div style="grid-column:span 2"><label for="ppName">Description *</label><input id="ppName" value="${esc(q.name)}" placeholder="e.g. Shop rent Jan–Dec 2027"></div>
+  <div><label for="ppExp">Expense account (charged each month) *</label><select id="ppExp">${accOptions(q.exp,a=>a.type==='expense')}</select></div>
+  <div><label for="ppAmt">Amount paid (₹) *</label><input id="ppAmt" type="number" min="0" step="0.01" value="${esc(q.amount)}" oninput="ppCalc()"></div>
+  <div><label for="ppPaid">Paid on</label><input id="ppPaid" type="date" value="${esc(q.paid)}"></div>
+  <div><label for="ppSrc">Paid from</label><select id="ppSrc" onchange="$('#vPartyBox').style.display=this.value==='${AP}'?'':'none'">${srcOpts}</select></div>
+  ${apPartyRow(q.p,q.src===AP)}
+  <div><label for="ppStart">First month charged on</label><input id="ppStart" type="date" value="${esc(q.start)}"></div>
+  <div><label for="ppMon">Number of months *</label><input id="ppMon" type="number" min="1" max="120" step="1" value="${esc(q.months)}" oninput="ppCalc()"></div>
+  <div style="grid-column:1/-1"><label for="ppNote">Note</label><input id="ppNote" value="${esc(q.note||'')}"></div></div>
+  <div class="tot"><div><span>Charged to expense each month</span><b id="ppEach">-</b></div></div>
+  <div id="ppErr" class="err"></div><div class="tools"><button onclick="savePrepaid('${id?esc(id):''}')">Save</button>${id?`<button class="red" onclick="delPrepaid('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>
+  <small style="color:var(--mut)">Example: rent of ₹1,20,000 paid on 1 January for 12 months: ₹10,000 is charged to Rent on the 1st of every month from January to December.</small>`);
+  ppCalc();
+}
+function ppCalc(){const a=parseFloat(($('#ppAmt')||{}).value)||0,n=Math.max(1,parseInt(($('#ppMon')||{}).value)||1),e=$('#ppEach');if(e)e.textContent=money(Math.floor(a/n*100)/100)}
+function savePrepaid(id){if(!need('admin'))return;
+  const e=m=>{$('#ppErr').textContent=m};if(boot!=='ready')return e('Still connecting. Try again in a moment.');
+  const o={name:$('#ppName').value.trim(),exp:$('#ppExp').value,amount:r2(parseFloat($('#ppAmt').value)||0),paid:$('#ppPaid').value,src:$('#ppSrc').value,p:'',start:$('#ppStart').value,months:parseInt($('#ppMon').value)||0,note:$('#ppNote').value.trim()};
+  if(!o.name)return e('Enter a description.');if(!o.exp)return e('Choose the expense account.');if(!(o.amount>0))return e('Enter the amount paid.');
+  if(!o.paid||!o.start)return e('Enter the dates.');if(!(o.months>=1&&o.months<=120))return e('Number of months must be 1 to 120.');
+  if(o.src===AP){o.p=$('#vParty').value;if(!o.p)return e('Choose the party you owe.')}
+  seedChart();ensureAP();
+  if(id){const q=maps.prepaids.get(id);if(!q)return e('Not found.');Object.assign(q,o,{editedBy:curUser?curUser.username:''})}else addDoc('prepaids',Object.assign({id:uid(),by:curUser?curUser.username:''},o));
+  if(o.src!==AP)state.acc=o.src;save();closeModal();toast('Prepaid expense saved');refresh();
+}
+async function delPrepaid(id){if(!need('admin'))return;if(!await ask('Delete this prepaid expense and all of its monthly entries?','Delete'))return;maps.prepaids.delete(id);db.prepaids=[...maps.prepaids.values()];save();closeModal();refresh()}
+function ppView(id){const q=maps.prepaids.get(id);if(!q)return;const td=today();
+  showDoc(`${head()}<h3>PREPAID EXPENSE SCHEDULE</h3><p><b>${esc(q.name)}</b><br>Paid ${money(q.amount)} on ${dmy(q.paid)} from ${esc(q.src===AP?'Accounts Payable — '+partyName(q.p):accName(q.src))} · charged to ${esc(accName(q.exp))}</p>
+  <table style="width:100%;border-collapse:collapse"><tr><th>Month</th><th>Date</th><th>Charged to expense</th><th>Still prepaid after</th><th>Status</th></tr>${(()=>{let left=+q.amount||0;return ppSchedule(q).map((x,k)=>{left=r2(left-x.amt);return`<tr><td>${k+1}</td><td>${dmy(x.date)}</td><td style="text-align:right">${fmt(x.amt)}</td><td style="text-align:right">${fmt(left)}</td><td>${x.date<=td?'Posted':'Due'}</td></tr>`}).join('')})()}</table>`,'prepaid-'+String(q.name).replace(/[^A-Za-z0-9]+/g,'-')+'.html');
 }
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
@@ -1801,10 +1948,10 @@ function overdue(){
 // so the books always match the loan ledger. Interest is accrued (receivable) at each report date: see periodEntries().
 const DEFAULT_CHART=[
  ['cash','1000','Cash in Hand','asset','cash'],['bank1','1010','Bank Account 1','asset','bank'],
- ['loans','1100','Gold Loans Outstanding (Principal)','asset',''],['intrec','1110','Interest & Penal Receivable','asset',''],
+ ['loans','1100','Gold Loans Outstanding (Principal)','asset',''],['intrec','1110','Interest & Penal Receivable','asset',''],['prepaid','1200','Prepaid Expenses','asset',''],
  ['furn','1500','Furniture & Equipment','asset',''],
  ['borrow','2000','Repledge / Gold Loan Borrowings','liability',''],['intpay','2100','Interest Payable on Borrowings','liability',''],
- ['surplus','2200','Auction Surplus Payable to Customers','liability',''],['suspense','2900','Suspense (old cash book entries)','liability',''],
+ ['surplus','2200','Auction Surplus Payable to Customers','liability',''],['ap','2300','Accounts Payable (Sundry Creditors)','liability',''],['suspense','2900','Suspense (old cash book entries)','liability',''],
  ['capital','3000','Capital','equity',''],['reserve','3100','Reserves & Retained Earnings','equity',''],
  ['intinc','4000','Interest Income - Gold Loans','income',''],['peninc','4010','Penal Interest Income','income',''],
  ['feeinc','4020','Processing Fee Income','income',''],['othinc','4900','Other Income','income',''],
@@ -1854,6 +2001,7 @@ function buildEntries(){
     if(t.type==='repay')E.push({date:t.date,ref:'RP',narr:'Repledge principal repaid — '+n,lines:[JL(SA('borrow'),t.amount),JL(cb,-t.amount)]});
     if(t.type==='interest')E.push({date:t.date,ref:'RP',narr:'Repledge interest paid — '+n,lines:[JL(SA('intpay'),t.amount),JL(cb,-t.amount)]});
   }
+  for(const e of ppEntries())E.push(e);
   return E.sort((a,b)=>a.date.localeCompare(b.date));
 }
 // Interest receivable and income on accrual basis, cumulative from the start up to day d.
@@ -1903,8 +2051,9 @@ function rpCalc(r,d){
 
 /* ============ ACCOUNTS PAGE ============ */
 function accounts(){
-  const t=state.acTab||'chart';
-  return`<h2>Accounts</h2><div class="tools"><button class="${t==='chart'?'':'sec'}" onclick="state.acTab='chart';refresh()">Chart of accounts</button><button class="${t==='vouch'?'':'sec'}" onclick="state.acTab='vouch';refresh()">Vouchers</button></div>${t==='chart'?chartHTML():vouchHTML()}`;
+  const t=state.acTab||'chart';if(can('admin')&&boot==='ready'&&ensureAP()){syncAPOpen();save()}
+  const B=(k,l)=>`<button class="${t===k?'':'sec'}" onclick="state.acTab='${k}';refresh()">${l}</button>`;
+  return`<h2>Accounts</h2><div class="tools">${B('chart','Chart of accounts')}${B('vouch','Vouchers')}${B('parties','Parties (payable)')}${B('prepaid','Prepaid expenses')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():vouchHTML()}`;
 }
 function chartHTML(){
   const bal=balances(today()),A=accts();
@@ -1912,7 +2061,7 @@ function chartHTML(){
   <div class="tools"><button onclick="editAcct()">+ Add account</button><button class="sec" onclick="addBankAcct()">+ Add bank account</button></div>
   ${TYPES.map(([ty,lab])=>{const rows=A.filter(a=>a.type===ty).sort((a,b)=>String(a.code).localeCompare(b.code));
    return`<h3>${lab}</h3><div class="card tw"><table><thead><tr><th>Code</th><th>Account</th><th>Ledger</th><th class="n">Opening</th><th class="n">Balance today</th><th></th></tr></thead><tbody>${
-   rows.map(a=>{const b=bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td>${esc(a.name)}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> <button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
+   rows.map(a=>{const b=bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td>${esc(a.name)}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> <button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
   <small style="color:var(--mut)">Opening balances are amounts before you started using this software: enter them on the normal side (debit for assets and expenses, credit for the others). Loan principal and interest receivable come from the loan records, so leave those at zero.</small>`;
 }
 function addBankAcct(){if(!need('admin'))return;
@@ -1925,7 +2074,7 @@ function editAcct(id,preset){if(!need('admin'))return;
   <div><label for="acCode">Code</label><input id="acCode" value="${esc(a.code)}"></div><div><label for="acName">Account name *</label><input id="acName" value="${esc(a.name)}"></div>
   <div><label for="acType">Type</label><select id="acType" ${a.sys?'disabled':''}>${TYPES.map(([v,l])=>`<option value="${v}" ${a.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div><label for="acKind">Cash / bank ledger</label><select id="acKind" ${a.sys==='cash'||a.sys==='bank1'?'disabled':''}><option value="">No</option><option value="cash" ${a.kind==='cash'?'selected':''}>Cash ledger</option><option value="bank" ${a.kind==='bank'?'selected':''}>Bank ledger</option></select></div>
-  <div><label for="acOpen">Opening balance (₹)</label><input id="acOpen" type="number" step="0.01" value="${esc(a.open||0)}"></div>
+  <div><label for="acOpen">Opening balance (₹)</label><input id="acOpen" type="number" step="0.01" value="${esc(a.open||0)}" ${a.sys==='ap'?'disabled title="Total of the parties\' opening balances"':''}>${a.sys==='ap'?'<small>Set each party\'s opening balance in Accounts › Parties.</small>':''}</div>
   <div><label for="acAct">Status</label><select id="acAct" ${a.sys?'disabled':''}><option value="1">Active</option><option value="0" ${a.active===false?'selected':''}>Inactive</option></select></div></div>
   <div id="acErr" class="err"></div><div class="tools"><button onclick="saveAcct('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
@@ -1938,25 +2087,27 @@ function saveAcct(id){if(!need('admin'))return;
   const kind=$('#acKind').value,type=$('#acType').value;
   if(kind&&type!=='asset')return e('Cash and bank ledgers must be asset accounts.');
   const o={code,name,open:r2(parseFloat($('#acOpen').value)||0)};
+  if(id&&id===AP)delete o.open;
   if(id){const a=maps.accounts.get(id);if(!a)return e('Account not found.');Object.assign(a,o);if(!a.sys){a.type=type;a.kind=kind;a.active=$('#acAct').value==='1'}else if(a.sys!=='cash'&&a.sys!=='bank1'){a.kind=kind}}
   else addDoc('accounts',Object.assign({id:'a_'+uid(),sys:'',type,kind,active:$('#acAct').value==='1'},o));
   save();closeModal();refresh();
 }
 
 /* ---- vouchers ---- */
-const VT={payment:['PV','Payment'],receipt:['RV','Receipt'],contra:['CV','Contra (cash ↔ bank)'],journal:['JV','Journal']};
+const VT={payment:['PV','Payment'],receipt:['RV','Receipt'],contra:['CV','Contra (cash ↔ bank)'],journal:['JV','Journal'],bill:['BV','Party bill']};
 function allVouchers(){ // manual vouchers plus every loan and repledge entry, newest first
   const V=[];
-  db.vouchers.forEach(v=>V.push({k:'m',id:v.id,date:v.date,no:v.no,type:(VT[v.type]||['','Voucher'])[1],acc:(v.lines||[]).map(x=>esc(accName(x.a))+(x.dr?' Dr':' Cr')).join('<br>'),txt:(v.lines||[]).map(x=>accName(x.a)).join(' '),narr:(v.narr||'')+(v.by?' · by '+v.by:''),amt:(v.lines||[]).reduce((s,x)=>s+(+x.dr||0),0)}));
+  db.vouchers.forEach(v=>V.push({k:'m',id:v.id,date:v.date,no:v.no,type:(VT[v.type]||['','Voucher'])[1],acc:(v.lines||[]).map(x=>esc(accName(x.a))+(x.p?' — '+esc(partyName(x.p)):'')+(x.dr?' Dr':' Cr')).join('<br>'),txt:(v.lines||[]).map(x=>accName(x.a)+(x.p?' '+partyName(x.p):'')).join(' '),narr:(v.narr||'')+(v.by?' · by '+v.by:''),amt:(v.lines||[]).reduce((s,x)=>s+(+x.dr||0),0)}));
   db.loans.forEach(l=>{const c=getCust(l.custId)||{};l.txns.forEach((t,i)=>{const a=t.type==='writeoff'?'—':accName(t.acc||SA('cash'));V.push({k:'l',id:l.id,tid:t.id,date:t.date,no:l.no+'/'+(i+1),type:'Loan '+t.type,acc:esc(a),txt:a,narr:(c.name||'')+(t.note?' — '+t.note:'')+(t.by?' · by '+t.by:''),amt:t.amount})})});
   db.repledges.forEach(r=>(r.txns||[]).forEach((t,i)=>{const a=accName(t.acc||SA('cash'));V.push({k:'r',id:r.id,tid:t.id,date:t.date,no:'RP/'+(i+1),type:'Repledge '+t.type,acc:esc(a),txt:a,narr:r.lender+(t.note?' — '+t.note:''),amt:t.amount})}));
+  const td=today();db.prepaids.forEach(q=>{V.push({k:'pp',id:q.id,date:q.paid,no:'PP',type:'Prepaid payment',acc:esc(accName(PP))+' Dr<br>'+esc(q.src===AP?accName(AP)+' — '+partyName(q.p):accName(q.src))+' Cr',txt:q.name,narr:q.name,amt:+q.amount||0});ppSchedule(q).forEach((x,k,arr)=>{if(x.date<=td)V.push({k:'pp',id:q.id,date:x.date,no:'PP',type:'Prepaid to expense',acc:esc(accName(q.exp))+' Dr<br>'+esc(accName(PP))+' Cr',txt:q.name,narr:`${q.name}: month ${k+1} of ${arr.length}`,amt:x.amt})})});
   return V.sort((a,b)=>b.date.localeCompare(a.date)||String(b.no).localeCompare(a.no));
 }
 function vouchHTML(){
   const f=state.vF||'all';
   return`<div class="tools">${Object.keys(VT).map(k=>`<button class="${k==='journal'?'sec':''}" onclick="newVoucher('${k}')">+ ${VT[k][1]}</button>`).join('')}</div>
   <p style="color:var(--mut);margin-top:0">Every voucher can be edited. Manual vouchers can be changed completely. Loan and repledge entries are posted automatically from the loan: you can change their cash / bank ledger and note, and undo the latest entry on a loan to record it again.</p>
-  <div class="row"><div><label for="vF">Show</label><select id="vF" onchange="state.vF=this.value;$('#vBody').innerHTML=vouchTable()">${[['all','All vouchers'],['m','Manual vouchers'],['l','Loan entries'],['r','Repledge entries']].map(o=>`<option value="${o[0]}" ${f===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>
+  <div class="row"><div><label for="vF">Show</label><select id="vF" onchange="state.vF=this.value;$('#vBody').innerHTML=vouchTable()">${[['all','All vouchers'],['m','Manual vouchers'],['l','Loan entries'],['r','Repledge entries'],['pp','Prepaid entries']].map(o=>`<option value="${o[0]}" ${f===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>
   <div><label for="vQ">Search</label><input id="vQ" value="${esc(state.vQ||'')}" placeholder="Number, name, account" oninput="state.vQ=this.value;$('#vBody').innerHTML=vouchTable()"></div></div>
   <div id="vBody" style="margin-top:12px">${vouchTable()}</div>`;
 }
@@ -1967,7 +2118,7 @@ function vouchTable(){
   L.slice(0,300).map(v=>`<tr><td>${dmy(v.date)}</td><td>${esc(v.no)}</td><td>${esc(v.type)}</td><td>${v.acc}</td><td style="white-space:normal;min-width:160px">${esc(v.narr)}</td><td class="n">${fmt(v.amt)}</td><td>
    <button class="sm" onclick="editEntry('${v.k}','${esc(v.id)}','${esc(v.tid||'')}')">Edit</button>${v.k==='m'?` <button class="sec sm" onclick="printVoucher('${esc(v.id)}')">Show</button> <button class="red sm" onclick="delVoucher('${esc(v.id)}')">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" style="color:var(--mut)">No vouchers match.</td></tr>'}</tbody></table></div>${L.length>300?`<small style="color:var(--mut)">Showing the newest 300 of ${L.length}. Use search to find older ones.</small>`:''}`;
 }
-function editEntry(k,id,tid){if(k==='m'){const v=maps.vouchers.get(id);if(v)newVoucher(v.type,id)}else if(k==='l')editLoanTxn(id,tid);else editRpTxn(id,tid)}
+function editEntry(k,id,tid){if(k==='pp')return editPrepaid(id);if(k==='m'){const v=maps.vouchers.get(id);if(v)newVoucher(v.type,id)}else if(k==='l')editLoanTxn(id,tid);else editRpTxn(id,tid)}
 const isCBAcc=id=>{const a=accts().find(y=>y.id===id);return!!a&&(a.kind==='cash'||a.kind==='bank')};
 function newVoucher(type,id){if(!need('admin'))return;
   const v=id?maps.vouchers.get(id):null;if(id&&!v)return;
@@ -1975,18 +2126,24 @@ function newVoucher(type,id){if(!need('admin'))return;
   if(v&&type!=='journal'&&L.length!==2)type='journal';
   let body='';
   if(type==='payment'||type==='receipt'){
-    let cb=state.acc,ac=type==='payment'?SA('office'):SA('capital'),amt='';
-    if(v){const c=L.find(x=>isCBAcc(x.a)),o=L.find(x=>!isCBAcc(x.a));if(c){cb=c.a;amt=c.dr||c.cr}if(o)ac=o.a}
+    let cb=state.acc,ac=type==='payment'?SA('office'):SA('capital'),amt='',pty='';
+    if(!v&&type==='payment'&&state.vParty){ac=AP;pty=state.vParty}state.vParty='';
+    if(v){const c=L.find(x=>isCBAcc(x.a)),o=L.find(x=>!isCBAcc(x.a));if(c){cb=c.a;amt=c.dr||c.cr}if(o){ac=o.a;pty=o.p||''}}
     body=`<div class="row"><div><label for="vCb">${type==='payment'?'Paid from':'Received into'} (cash / bank)</label><select id="vCb">${cbOptions(cb)}</select></div>
-     <div><label for="vAc">${type==='payment'?'Paid for (debit account)':'Received from (credit account)'}</label><select id="vAc">${accOptions(ac,nonCB)}</select></div>
+     <div><label for="vAc">${type==='payment'?'Paid for (debit account)':'Received from (credit account)'}</label><select id="vAc" onchange="$('#vPartyBox').style.display=this.value==='${AP}'?'':'none'">${accOptions(ac,nonCB)}</select></div>${apPartyRow(pty,ac===AP)}
      <div><label for="vAmt">Amount (₹)</label><input id="vAmt" type="number" min="0" step="0.01" value="${esc(amt)}"></div></div>`;
+  }else if(type==='bill'){
+    let ac=SA('office'),amt='',pty=state.vParty||'';state.vParty='';
+    if(v){const d=L.find(x=>x.a!==AP),c=L.find(x=>x.a===AP);if(d){ac=d.a;amt=d.dr}if(c)pty=c.p||''}
+    body=`<div class="row">${apPartyRow(pty,true)}<div><label for="vAc">Bill for (debit account)</label><select id="vAc">${accOptions(ac,a=>!(a.kind==='cash'||a.kind==='bank')&&a.id!==AP)}</select></div>
+     <div><label for="vAmt">Bill amount (₹)</label><input id="vAmt" type="number" min="0" step="0.01" value="${esc(amt)}"></div></div><small style="color:var(--mut)">A bill you have to pay later: the expense (or asset) goes up and the amount is added to what you owe this party. Pay it later with a Payment voucher to "Accounts Payable" (or the Pay button in Parties). Put the bill number in the narration.</small>`;
   }else if(type==='contra'){
     let from=SA('cash'),to=SA('bank1'),amt='';
     if(v){const d=L.find(x=>x.dr),c=L.find(x=>x.cr);if(d){to=d.a;amt=d.dr}if(c)from=c.a}
     body=`<div class="row"><div><label for="vFrom">From (money leaves)</label><select id="vFrom">${cbOptions(from)}</select></div><div><label for="vTo">To (money arrives)</label><select id="vTo">${cbOptions(to)}</select></div><div><label for="vAmt">Amount (₹)</label><input id="vAmt" type="number" min="0" step="0.01" value="${esc(amt)}"></div></div>`;
   }else{
     const n=Math.max(4,L.length+1);
-    body=`<div class="tw"><table><thead><tr><th>Account</th><th class="n">Debit</th><th class="n">Credit</th></tr></thead><tbody>${Array.from({length:n},(_,i)=>{const x=L[i]||{};return`<tr><td><select id="jA${i}" aria-label="Account ${i+1}"><option value="">—</option>${accOptions(x.a||'')}</select></td><td><input id="jD${i}" aria-label="Debit ${i+1}" type="number" step="0.01" min="0" style="width:110px" value="${x.dr||''}"></td><td><input id="jC${i}" aria-label="Credit ${i+1}" type="number" step="0.01" min="0" style="width:110px" value="${x.cr||''}"></td></tr>`}).join('')}</tbody></table></div>`;
+    body=`<div class="tw"><table><thead><tr><th>Account</th><th>Party (for Accounts Payable)</th><th class="n">Debit</th><th class="n">Credit</th></tr></thead><tbody>${Array.from({length:n},(_,i)=>{const x=L[i]||{};return`<tr><td><select id="jA${i}" aria-label="Account ${i+1}"><option value="">—</option>${accOptions(x.a||'')}</select></td><td><select id="jP${i}" aria-label="Party ${i+1}">${partyOptions(x.p||'')}</select></td><td><input id="jD${i}" aria-label="Debit ${i+1}" type="number" step="0.01" min="0" style="width:110px" value="${x.dr||''}"></td><td><input id="jC${i}" aria-label="Credit ${i+1}" type="number" step="0.01" min="0" style="width:110px" value="${x.cr||''}"></td></tr>`}).join('')}</tbody></table></div>`;
   }
   openModal(`<h2>${v?'Edit':'New'} ${esc(VT[type][1])} voucher${v?' '+esc(v.no):''}</h2><div class="row"><div><label for="vDate">Date</label><input id="vDate" type="date" value="${v?v.date:today()}"></div><div style="grid-column:span 2"><label for="vNarr">Narration</label><input id="vNarr" value="${esc(v?v.narr||'':'')}"></div></div>${body}
   <div id="vErr" class="err"></div><div class="tools"><button onclick="saveVoucher('${type}','${v?esc(v.id):''}')">${v?'Save changes':'Save voucher'}</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
@@ -1996,15 +2153,16 @@ function saveVoucher(type,id){if(!need('admin'))return;
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database. Try again in a moment.');
   const date=$('#vDate').value||today(),narr=$('#vNarr').value.trim();let lines=[];
   if(type==='journal'){
-    for(let i=0;$('#jA'+i);i++){const a=$('#jA'+i).value,dr=r2(parseFloat($('#jD'+i).value)||0),cr=r2(parseFloat($('#jC'+i).value)||0);if(!a&&!dr&&!cr)continue;if(!a)return e('Choose an account on every line with an amount.');if(dr&&cr)return e('Use either debit or credit on a line, not both.');if(dr||cr)lines.push({a,dr,cr})}
+    for(let i=0;$('#jA'+i);i++){const a=$('#jA'+i).value,dr=r2(parseFloat($('#jD'+i).value)||0),cr=r2(parseFloat($('#jC'+i).value)||0),p=($('#jP'+i)||{}).value||'';if(!a&&!dr&&!cr)continue;if(!a)return e('Choose an account on every line with an amount.');if(dr&&cr)return e('Use either debit or credit on a line, not both.');if(a===AP&&(dr||cr)&&!p)return e('Choose the party on the Accounts Payable line.');if(dr||cr)lines.push(a===AP?{a,dr,cr,p}:{a,dr,cr})}
     const td=r2(lines.reduce((s,x)=>s+x.dr,0)),tc=r2(lines.reduce((s,x)=>s+x.cr,0));
     if(lines.length<2||td<=0)return e('Enter at least one debit and one credit line.');if(td!==tc)return e(`Debits (${fmt(td)}) and credits (${fmt(tc)}) must be equal.`);
   }else{
     const amt=r2(parseFloat($('#vAmt').value)||0);if(amt<=0)return e('Enter the amount.');
     if(type==='contra'){const f=$('#vFrom').value,t=$('#vTo').value;if(f===t)return e('Choose two different ledgers.');lines=[{a:t,dr:amt,cr:0},{a:f,dr:0,cr:amt}]}
-    else{const cb=$('#vCb').value,ac=$('#vAc').value;lines=type==='payment'?[{a:ac,dr:amt,cr:0},{a:cb,dr:0,cr:amt}]:[{a:cb,dr:amt,cr:0},{a:ac,dr:0,cr:amt}];state.acc=cb}
+    else if(type==='bill'){const ac=$('#vAc').value,p=$('#vParty').value;if(!p)return e('Choose the party.');if(!ac)return e('Choose what the bill is for.');lines=[{a:ac,dr:amt,cr:0},{a:AP,dr:0,cr:amt,p}]}
+    else{const cb=$('#vCb').value,ac=$('#vAc').value,p=ac===AP?$('#vParty').value:'';if(ac===AP&&!p)return e('Choose the party.');lines=type==='payment'?[{a:ac,dr:amt,cr:0},{a:cb,dr:0,cr:amt}]:[{a:cb,dr:amt,cr:0},{a:ac,dr:0,cr:amt}];if(p)lines.forEach(x=>{if(x.a===AP)x.p=p});state.acc=cb}
   }
-  seedChart();
+  seedChart();ensureAP();
   if(id){const v=maps.vouchers.get(id);if(!v)return e('This voucher no longer exists.');Object.assign(v,{type,date,narr,lines,editedBy:curUser?curUser.username:''});save();closeModal();toast('Voucher '+v.no+' updated');refresh();return}
   const pre=VT[type][0],nums=db.vouchers.filter(v=>v.type===type).map(v=>parseInt(String(v.no).replace(/\D/g,''))||0);
   const no=pre+'-'+String((nums.length?Math.max(...nums):0)+1).padStart(4,'0');
@@ -2074,7 +2232,7 @@ async function delVoucher(id){if(!need('admin'))return;const v=maps.vouchers.get
 function printVoucher(id){
   const v=maps.vouchers.get(id);if(!v)return;const tot=(v.lines||[]).reduce((s,x)=>s+(+x.dr||0),0);
   showDoc(`${head()}<h3>${esc((VT[v.type]||['','Voucher'])[1].toUpperCase())} VOUCHER</h3><p>No: <b>${esc(v.no)}</b> &nbsp; Date: ${dmy(v.date)}</p>
-  <table style="width:100%;border-collapse:collapse"><tr><th>Account</th><th>Debit</th><th>Credit</th></tr>${(v.lines||[]).map(x=>`<tr><td>${esc(accName(x.a))}</td><td style="text-align:right">${x.dr?fmt(x.dr):''}</td><td style="text-align:right">${x.cr?fmt(x.cr):''}</td></tr>`).join('')}
+  <table style="width:100%;border-collapse:collapse"><tr><th>Account</th><th>Debit</th><th>Credit</th></tr>${(v.lines||[]).map(x=>`<tr><td>${esc(accName(x.a))}${x.p?' — '+esc(partyName(x.p)):''}</td><td style="text-align:right">${x.dr?fmt(x.dr):''}</td><td style="text-align:right">${x.cr?fmt(x.cr):''}</td></tr>`).join('')}
   <tr><td><b>Total</b></td><td style="text-align:right"><b>${fmt(tot)}</b></td><td style="text-align:right"><b>${fmt(tot)}</b></td></tr></table><p>Narration: ${esc(v.narr||'')}</p><br><br>
   <table style="width:100%;border:0"><tr><td style="border:0">Prepared by</td><td style="border:0;text-align:right">Authorised signatory</td></tr></table>`,'voucher-'+v.no+'.html');
 }
@@ -2566,7 +2724,9 @@ async function exportExcel(){if(!need('export'))return;
   add('Loan transactions',[['Loan no','Customer','Date','Type','Amount','Interest','Penal','Principal','Cash / bank ledger','Note','Entered by'],
     ...db.loans.flatMap(l=>l.txns.map(t=>[l.no,cn(l.custId),t.date,t.type,t.amount,t.int||0,t.pen||0,t.prin||0,t.type==='writeoff'?'':accName(t.acc||SA('cash')),t.note||'',t.by||'']))]);
   add('Stock movements',[['Date','Loan no','Packet','Customer','From','To','Net g','Note'],...db.loans.flatMap(l=>(l.moves||[]).map(m=>[m.d,l.no,(l.packet||{}).no||'',cn(l.custId),m.from,m.to,l.netWt,m.note]))]);
-  add('Vouchers',[['Voucher no','Type','Date','Account','Debit','Credit','Narration'],...db.vouchers.flatMap(v=>(v.lines||[]).map(x=>[v.no,(VT[v.type]||['',''])[1],v.date,accName(x.a),+x.dr||0,+x.cr||0,v.narr||'']))]);
+  add('Vouchers',[['Voucher no','Type','Date','Account','Party','Debit','Credit','Narration'],...db.vouchers.flatMap(v=>(v.lines||[]).map(x=>[v.no,(VT[v.type]||['',''])[1],v.date,accName(x.a),x.p?partyName(x.p):'',+x.dr||0,+x.cr||0,v.narr||'']))]);
+  add('Parties',[['Party','Phone','GSTIN / PAN','Address','Opening payable','Bills','Paid','Balance payable today'],...db.parties.map(p=>{const b=partyBal(p.id);return[p.name,p.phone||'',p.gstin||'',p.addr||'',b.open,b.bills,b.paid,b.bal]})]);
+  add('Prepaid expenses',[['Description','Expense account','Paid on','Amount','First month','Months','Per month','Charged so far','Still prepaid today'],...db.prepaids.map(q=>{const s=ppStatus(q,td);return[q.name,accName(q.exp),q.paid,+q.amount||0,q.start,s.n,s.each,s.alloc,s.left]})]);
   const B=balances(td);
   add('Chart of accounts',[['Code','Account','Type','Cash / bank','Opening balance','Balance today (Dr + / Cr −)'],...accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>[a.code,a.name,a.type,a.kind||'',+a.open||0,r2(B.get(a.id)||0)])]);
   add('Trial balance',[['Code','Account','Debit','Credit'],...accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>{const b=r2(B.get(a.id)||0);return b?[a.code,a.name,b>0?b:'',b<0?-b:'']:null}).filter(Boolean)]);
