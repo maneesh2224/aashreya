@@ -224,7 +224,7 @@ function scheduleRemote(force){
   remoteT=setTimeout(()=>{
     if(boot!=='ready')return;
     const a=document.activeElement,editing=a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName),p=curPage();
-    if(modalOpen()||$('#cmodal').style.display==='flex'||$('#camModal').style.display==='flex'||editing||p==='newloan'||p==='setup')return;
+    if(modalOpen()||$('#cmodal').style.display==='flex'||$('#camModal').style.display==='flex'||editing||p==='newloan'||p==='setup'||(!curUser&&$('#lgUser')))return;
     refresh();
   },200);
 }
@@ -1050,7 +1050,7 @@ function elCalc(){
   $('#elVal').textContent=money(v);$('#elMax').textContent=money(v*(l.ltv||db.settings.ltv)/100);
 }
 async function saveLoanEdit(id){if(!need('admin'))return;
-  const l=getLoan(id);if(!l)return;const E=m=>{$('#elErr').textContent=m;return false};
+  const l=getLoan(id);if(!l)return;const E=m=>{const e=$('#elErr');e.textContent=m;toast(m);try{e.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}return false};
   if(boot!=='ready'){return E('Still connecting. Wait a moment and try again.')}
   const lock=loanLocked(l),s=db.settings,ch=[];
   const no=$('#elNo').value.trim(),pkt=$('#elPkt').value.trim(),cust=$('#elCust').value,why=$('#elWhy').value.trim();
@@ -1116,6 +1116,24 @@ async function saveLoanEdit(id){if(!need('admin'))return;
 function loanEditsHTML(l){
   if(!l.edits||!l.edits.length)return'';
   return`<h3>Changes made after issue</h3><div class="tw"><table><thead><tr><th>When</th><th>By</th><th>Reason</th><th>Changes</th></tr></thead><tbody>${l.edits.slice().reverse().map(e=>`<tr><td>${dmy(String(e.on).slice(0,10))} ${String(e.on).slice(11,16)}</td><td>${esc(e.by||'')}</td><td>${esc(e.why||'')}</td><td>${e.changes.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+/* ============ APP VERSION AND UPDATES ============ */
+// The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
+// version every few minutes and offers to load it, and Settings shows which version is running.
+const APP_BUILD='13-12-2026 22:30';
+let newBuild='';
+async function checkUpdate(){
+  if(!WEB)return;
+  try{const r=await fetch(location.origin+location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;const t=await r.text();const m=/const APP_BUILD='([^']+)'/.exec(t);
+    if(m&&m[1]!==APP_BUILD&&m[1]!=='__BUILD__'&&m[1]!==newBuild){newBuild=m[1];showUpdateBar()}}catch(e){}
+}
+function loadNewVersion(){if((dirty||saving)){toast('Wait until your last change is saved');return}location.href=location.origin+location.pathname+'?v='+Date.now()+location.hash}
+function showUpdateBar(){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;max-width:720px;margin:0 auto;box-shadow:0 4px 18px rgba(0,0,0,.25)';document.body.appendChild(b)}b.innerHTML=updateBanner()}
+function updateBanner(){return newBuild?`<div class="warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>A newer version of the app is available</b> (${esc(newBuild)}). You are using ${esc(APP_BUILD)}.</span><button class="sm" onclick="loadNewVersion()">Load new version</button></div>`:''}
+if(WEB){
+  try{const u=new URL(location.href);if(u.searchParams.has('v')&&!u.searchParams.has('code')){u.searchParams.delete('v');history.replaceState(null,'',u.pathname+(u.search||'')+u.hash)}}catch(e){}
+  setTimeout(checkUpdate,8000);setInterval(checkUpdate,5*60000);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 }
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
@@ -1606,7 +1624,7 @@ document.addEventListener('paste',e=>{
 });
 async function gotPhotos(slot,files){if(!need('photo'))return;
   if(slot==='logo')return setLogo(files[0]);
-  const blobs=[];for(const f of files){try{blobs.push(await compress(f))}catch(e){toast('Could not read that image')}}
+  const blobs=[];for(const f of files){try{blobs.push(await compress(f))}catch(e){toast(/\.(heic|heif)$/i.test(f.name||'')||/heic|heif/i.test(f.type||'')?'This is an iPhone HEIC photo, which this browser cannot open. Use "Take photo", or send the photo as JPG (iPhone: Settings › Camera › Formats › Most Compatible).':'Could not read that image: '+(f.name||'file'))}}
   if(!blobs.length)return;
   if(slot==='nc'){if(!draft)return;if(draft.custPhoto)URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};renderPhotos()}
   else if(slot==='no'){if(!draft)return;for(const b of blobs){if(draft.orn.length>=6){toast('Maximum 6 ornament photos');break}draft.orn.push({blob:b,url:URL.createObjectURL(b)})}renderPhotos()}
@@ -2534,6 +2552,7 @@ function setup(){
    <h3>Import from a backup file</h3>
    <p style="color:var(--mut);margin-top:0">Use this to bring in a backup file, for example from the Claude version or the first single-device version. Records are added or updated by their ID; nothing is deleted, so importing the same file twice is safe.</p>
    <input type="file" id="imp" accept=".json" onchange="importBackup(this.files[0]);this.value=''"><div id="impMsg" style="margin-top:8px"></div></div>
+  <div class="card"><h3 style="margin-top:0">App version</h3><p style="margin:0">You are using the version of <b>${esc(APP_BUILD)}</b>.${WEB?` <button class="sec sm" onclick="checkUpdate().then(()=>toast(newBuild?'A newer version is available':'This is the latest version'))">Check for a newer version</button>`:''}</p></div>
   <div class="card"><h3 style="margin-top:0">Using on other computers</h3><p style="color:var(--mut);margin:0">Several computers can use the same data at the same time. On each one, open this app file in Chrome or Edge and choose the shared folder <b>OneDrive › ${esc(SHARED.name)}</b> (the app shows staff the steps). Each computer takes in the others' changes every few seconds and combines its own changes with theirs when it saves. If two computers change the same loan, or give out the same loan number, at the same moment, the app sorts it out and shows a notice at the top of the screen.</p></div>`;
 }
 function saveSettings(){if(!need('admin'))return;
