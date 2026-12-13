@@ -982,6 +982,108 @@ if(WEB){
   };
   start=webStart;
 }
+/* ============ EDIT AN ISSUED LOAN (administrators only) ============ */
+// Details (customer, loan and packet numbers, articles and weights) can always be corrected. Amount, date, rates,
+// tenure, penal rate and fee change the interest calculation, so they can be changed only while the loan has no
+// entries after it was issued (no payment, renewal or top-up yet); otherwise undo those entries first.
+let elItems=[],elId='';
+function loanLocked(l){return l.txns.some(t=>t.type!=='issue'&&t.type!=='fee')}
+function editLoan(id){if(!need('admin'))return;
+  const l=getLoan(id);if(!l)return;const lock=loanLocked(l),fee=l.txns.find(t=>t.type==='fee'),r=l.rates||[l.rate,l.rate,l.rate,l.rate];
+  elId=l.id;elItems=l.items.map(i=>({desc:i.desc,karat:i.karat,gross:i.gross,net:i.net}));
+  const custs=db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}" ${c.id===l.custId?'selected':''}>${esc(c.name)} — ${esc(c.phone||'')}</option>`).join('');
+  const dis=lock?'disabled':'';
+  openModal(`<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0">Edit loan ${esc(l.no)}</h2><button class="sec sm" onclick="viewLoan('${esc(l.id)}')">Back</button></div>
+  <div class="row" style="margin-top:10px"><div><label for="elNo">Loan no</label><input id="elNo" value="${esc(l.no)}"></div><div><label for="elPkt">Packet no</label><input id="elPkt" value="${esc((l.packet||{}).no||'')}"></div>
+   <div style="grid-column:span 2"><label for="elCust">Customer</label><select id="elCust">${custs}</select></div></div>
+  <h3>Pledged articles</h3><small style="color:var(--mut)">Value uses the gold rate on the loan date (${money(l.gold24||db.settings.gold24)} per gram of 24K).</small>
+  <div class="tw"><table><thead><tr><th>Description</th><th>Karat</th><th>Gross g</th><th>Net g</th><th class="n">Value</th><th></th></tr></thead><tbody id="elRows"></tbody></table></div>
+  <div class="tools"><button class="sec sm" onclick="elItems.push({desc:'',karat:22,gross:'',net:''});elRender()">+ Add article</button></div>
+  <h3>Amount and interest</h3>
+  ${lock?`<div class="warn">This loan already has payments or other entries after it was issued, so the amount, date and interest terms are locked. To change them, undo those entries first (Ledger › Edit › Undo), then edit the loan.</div>`:''}
+  <div class="row"><div><label for="elAmt">Loan amount (₹)</label><input type="number" id="elAmt" min="1" step="1" value="${l.principal0}" ${dis} oninput="elCalc()"></div>
+   <div><label for="elDate">Loan date</label><input type="date" id="elDate" value="${l.date}" ${dis}></div>
+   <div><label for="elTen">Tenure (months)</label><input type="number" id="elTen" min="1" step="1" value="${l.tenure}" ${dis}></div>
+   <div><label for="elFee">Processing fee (₹)</label><input type="number" id="elFee" min="0" step="1" value="${fee?fee.amount:0}" ${dis}></div></div>
+  <div class="row"><div><label for="elR1">Month 1 rate %</label><input type="number" id="elR1" step="0.01" min="0" value="${r[0]}" ${dis}></div><div><label for="elR2">Month 2 rate %</label><input type="number" id="elR2" step="0.01" min="0" value="${r[1]}" ${dis}></div>
+   <div><label for="elR3">Months 3–6 rate %</label><input type="number" id="elR3" step="0.01" min="0" value="${r[2]}" ${dis}></div><div><label for="elR4">After 6 months %</label><input type="number" id="elR4" step="0.01" min="0" value="${r[3]}" ${dis}></div>
+   <div><label for="elPen">Penal % per month after maturity</label><input type="number" id="elPen" step="0.01" min="0" value="${l.penalty||0}" ${dis}></div></div>
+  <div class="tot"><div><span>Total gold value</span><b id="elVal">-</b></div><div><span>Max loan at ${l.ltv||db.settings.ltv}% LTV</span><b id="elMax">-</b></div></div>
+  <div><label for="elWhy">Reason for the change (kept in the loan's history)</label><input id="elWhy" placeholder="e.g. Weight entered wrongly"></div>
+  <div id="elErr" class="err"></div>
+  <div class="tools"><button onclick="saveLoanEdit('${esc(l.id)}')">Save changes</button><button class="sec" onclick="viewLoan('${esc(l.id)}')">Cancel</button></div>`);
+  elRender();
+}
+const elValue=(l,it)=>(parseFloat(it.net)||0)*(l.gold24||db.settings.gold24)*((+it.karat||0)/24);
+function elRender(){
+  const rows=$('#elRows');if(!rows)return;
+  rows.innerHTML=elItems.map((it,i)=>`<tr><td><input aria-label="Description" value="${esc(it.desc)}" oninput="elItems[${i}].desc=this.value"></td>
+  <td><select aria-label="Karat" onchange="elItems[${i}].karat=+this.value;elCalc()">${[24,22,21,20,18,14].map(k=>`<option ${k===+it.karat?'selected':''}>${k}</option>`).join('')}</select></td>
+  <td><input aria-label="Gross weight" type="number" step="0.01" min="0" value="${esc(it.gross)}" oninput="elItems[${i}].gross=this.value" style="width:90px"></td>
+  <td><input aria-label="Net weight" type="number" step="0.01" min="0" value="${esc(it.net)}" oninput="elItems[${i}].net=this.value;elCalc()" style="width:90px"></td>
+  <td class="n" id="elv${i}"></td><td>${elItems.length>1?`<button class="red sm" onclick="elItems.splice(${i},1);elRender()">✕</button>`:''}</td></tr>`).join('');
+  elCalc();
+}
+function elCalc(){
+  const l=getLoan(elId);if(!l||!$('#elVal'))return;
+  let v=0;elItems.forEach((it,i)=>{const x=elValue(l,it);v+=x;const e=$('#elv'+i);if(e)e.textContent=fmt(x)});
+  $('#elVal').textContent=money(v);$('#elMax').textContent=money(v*(l.ltv||db.settings.ltv)/100);
+}
+async function saveLoanEdit(id){if(!need('admin'))return;
+  const l=getLoan(id);if(!l)return;const E=m=>{$('#elErr').textContent=m;return false};
+  if(boot!=='ready'){return E('Still connecting. Wait a moment and try again.')}
+  const lock=loanLocked(l),s=db.settings,ch=[];
+  const no=$('#elNo').value.trim(),pkt=$('#elPkt').value.trim(),cust=$('#elCust').value,why=$('#elWhy').value.trim();
+  if(!no)return E('Enter the loan number.');
+  if(db.loans.some(x=>x.id!==l.id&&String(x.no).toLowerCase()===no.toLowerCase()))return E('Loan number '+no+' is already used by another loan.');
+  if(pkt&&db.loans.some(x=>x.id!==l.id&&live(x)&&x.packet&&String(x.packet.no).toLowerCase()===pkt.toLowerCase()))return E('Packet number '+pkt+' is already used by another active loan.');
+  const items=elItems.map(it=>({desc:String(it.desc||'').trim()||'Gold ornament',karat:+it.karat,gross:parseFloat(it.gross)||parseFloat(it.net)||0,net:parseFloat(it.net)||0}));
+  if(!items.length||items.some(i=>!(i.net>0)))return E('Each article needs a net weight above 0.');
+  if(items.some(i=>i.gross<i.net))return E('Gross weight cannot be less than net weight.');
+  let amt=l.principal0,date=l.date,ten=l.tenure,fee=0,rates=l.rates,pen=l.penalty||0;
+  const feeT=l.txns.find(t=>t.type==='fee');fee=feeT?feeT.amount:0;
+  if(!lock){
+    amt=r2(parseFloat($('#elAmt').value)||0);date=$('#elDate').value;ten=parseInt($('#elTen').value)||0;fee=r2(parseFloat($('#elFee').value)||0);pen=parseFloat($('#elPen').value)||0;
+    rates=['#elR1','#elR2','#elR3','#elR4'].map(k=>parseFloat($(k).value));
+    if(!(amt>0))return E('Enter the loan amount.');if(!date)return E('Enter the loan date.');if(date>today())return E('The loan date cannot be in the future.');
+    if(!(ten>=1))return E('Tenure must be at least 1 month.');if(rates.some(x=>isNaN(x)||x<0))return E('Enter all four interest rates.');if(fee<0||fee>=amt)return E('The fee must be less than the loan amount.');
+  }
+  const value=r2(items.reduce((a,it)=>a+elValue(l,it),0)),netWt=r2(items.reduce((a,it)=>a+it.net,0)),max=value*(l.ltv||s.ltv)/100;
+  if(amt>max+0.5&&!await ask(`The loan amount ${money(amt)} is more than the maximum ${money(max)} for this gold at ${l.ltv||s.ltv}% LTV. Save anyway?`,'Save anyway'))return;
+  // note what changed
+  const c0=getCust(l.custId)||{},c1=getCust(cust)||{};
+  if(no!==l.no)ch.push(`Loan no ${l.no} → ${no}`);
+  if(pkt!==((l.packet||{}).no||''))ch.push(`Packet ${(l.packet||{}).no||'—'} → ${pkt||'—'}`);
+  if(cust!==l.custId)ch.push(`Customer ${c0.name||'?'} → ${c1.name||'?'}`);
+  const it0=JSON.stringify(l.items.map(i=>[i.desc,+i.karat,+i.gross,+i.net])),it1=JSON.stringify(items.map(i=>[i.desc,i.karat,i.gross,i.net]));
+  if(it0!==it1)ch.push(`Articles: ${fmt(l.netWt)} g → ${fmt(netWt)} g net, value ${money(l.value)} → ${money(value)}`);
+  if(amt!==l.principal0)ch.push(`Amount ${money(l.principal0)} → ${money(amt)}`);
+  if(date!==l.date)ch.push(`Date ${dmy(l.date)} → ${dmy(date)}`);
+  if(ten!==l.tenure)ch.push(`Tenure ${l.tenure} → ${ten} months`);
+  if(JSON.stringify(rates)!==JSON.stringify(l.rates))ch.push(`Rates ${(l.rates||[l.rate]).join('/')}% → ${rates.join('/')}%`);
+  if(pen!==(l.penalty||0))ch.push(`Penal ${l.penalty||0}% → ${pen}%`);
+  if(fee!==(feeT?feeT.amount:0))ch.push(`Fee ${money(feeT?feeT.amount:0)} → ${money(fee)}`);
+  if(!ch.length){viewLoan(l.id);toast('Nothing was changed');return}
+  if(!why)return E('Please enter the reason for the change.');
+  // apply
+  const oldNo=l.no;l.no=no;l.custId=cust;l.packet=Object.assign({},l.packet||{},{no:pkt||('PK'+String(no).replace(/\D/g,'').padStart(5,'0'))});
+  l.items=items.map(it=>Object.assign(it,{value:r2(elValue(l,it))}));l.netWt=netWt;l.value=value;
+  if(!lock){
+    const iss=l.txns.find(t=>t.type==='issue');if(iss){iss.amount=amt;iss.date=date}
+    if(feeT){if(fee>0){feeT.amount=fee;feeT.date=date}else l.txns.splice(l.txns.indexOf(feeT),1)}
+    else if(fee>0)addTxn(l,{date,type:'fee',amount:fee,int:0,pen:0,prin:0,acc:iss?iss.acc:SA('cash'),note:'Processing fee'});
+    l.principal0=amt;l.date=date;l.tenure=ten;l.rates=rates;l.rate=rates[0];l.penalty=pen;
+    if(l.moves&&l.moves[0]&&l.moves[0].from==='New pledge')l.moves[0].d=date;
+    rebuildLoan(l);
+  }
+  (l.edits=l.edits||[]).push({on:new Date().toISOString(),by:curUser?curUser.username:'',why,changes:ch});
+  save();toast('Loan '+l.no+' updated');refresh();viewLoan(l.id);
+  if(oldNo!==l.no||ch.some(x=>!x.startsWith('Packet')))setTimeout(()=>{if(modalOpen())toast('Reprint the pledge ticket so the customer has the corrected details')},300);
+}
+function loanEditsHTML(l){
+  if(!l.edits||!l.edits.length)return'';
+  return`<h3>Changes made after issue</h3><div class="tw"><table><thead><tr><th>When</th><th>By</th><th>Reason</th><th>Changes</th></tr></thead><tbody>${l.edits.slice().reverse().map(e=>`<tr><td>${dmy(String(e.on).slice(0,10))} ${String(e.on).slice(11,16)}</td><td>${esc(e.by||'')}</td><td>${esc(e.why||'')}</td><td>${e.changes.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`;
+}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -1314,8 +1416,9 @@ function viewLoan(id,asOf){
   <div id="lphotos"></div>
   <h3>Ledger</h3><div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th class="n">Interest</th><th class="n">Penal</th><th class="n">Principal</th><th>Cash / bank</th><th>Note</th><th></th></tr></thead><tbody>${
    l.txns.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td class="n">${fmt(t.int)}</td><td class="n">${fmt(t.pen)}</td><td class="n">${fmt(t.prin)}</td><td>${t.type==='writeoff'?'—':esc(accName(t.acc||'a_cash'))}</td><td>${esc(t.note||'')}${t.by?` <small style="color:var(--mut)">· ${esc(t.by)}</small>`:''}</td><td>${['payment','renew','close','topup'].includes(t.type)?`<button class="sec sm" onclick="printReceipt('${I}','${esc(t.id)}')">Receipt</button> `:''}<button class="sec sm" onclick="editLoanTxn('${I}','${esc(t.id)}')">Edit</button></td></tr>`).join('')}</tbody></table></div>
-  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button></div>`);
-  loanPhotosUI(id);
+  ${loanEditsHTML(l)}
+  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button>${can('admin')?`<button class="sec" onclick="editLoan('${I}')">Edit loan</button>`:''}</div>`);
+  loanPhotosUI(id);ensurePhotos([c.photo,...(l.photos||[])]).then(()=>{if($('#lphotos'))loanPhotosUI(id)}).catch(()=>{});
 }
 function auctionForm(l,d){
   return`<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Record auction sale</h3><div class="row"><div><label for="aAmt">Sale amount (₹)</label><input type="number" id="aAmt" min="0" step="0.01"></div><div><label for="aBuyer">Buyer / reference</label><input id="aBuyer"></div></div>
