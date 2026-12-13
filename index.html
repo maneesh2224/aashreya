@@ -987,6 +987,26 @@ if(WEB){
 // tenure, penal rate and fee change the interest calculation, so they can be changed only while the loan has no
 // entries after it was issued (no payment, renewal or top-up yet); otherwise undo those entries first.
 let elItems=[],elId='';
+// After the loan date moves, interest up to each later payment changes: work out again how each payment divides into
+// interest, penal and principal (the amounts received stay the same). Returns an error text if a payment would no longer fit.
+function resplitLoan(l){
+  const x={id:l.id,status:'active',date:l.date,principal:0,intDue:0,penDue:0,lastCalc:l.date,rate:l.rate,penalty:l.penalty||0,rates:l.rates,tenure:l.tenure,cycStart:l.date,segs:l.rates?[]:undefined,cycPaid:0,maturity:addMonths(l.date,l.tenure)};
+  const out=[];
+  for(const t of l.txns){
+    if(t.type==='issue'){x.principal=t.amount;if(x.rates)x.segs=[{s:t.date,p:t.amount}];x.cycStart=t.date;x.lastCalc=t.date}
+    else if(t.type==='topup')addPrincipal(x,t.date,t.amount);
+    else if(['payment','renew','close','auction'].includes(t.type)){
+      const tot=r2((t.int||0)+(t.pen||0)+(t.prin||0)),a=settle(x,t.date,tot);
+      if(r2(a.int+a.pen+a.prin)<tot-0.009)return`The ${t.type} of ${money(tot)} on ${dmy(t.date)} would be more than the balance due with the new date.`;
+      if(t.type==='close'&&(x.principal>0.009||x.intDue>0.009||x.penDue>0.009))return`With the new date, the closing payment on ${dmy(t.date)} no longer covers the interest due. Undo the closing first, change the date, then close the loan again.`;
+      if(t.type==='renew')x.maturity=addMonths(t.date,x.tenure);
+      out.push([t,a]);
+    }
+  }
+  out.forEach(([t,a])=>{t.int=a.int;t.pen=a.pen;t.prin=a.prin});
+  return null;
+}
+function firstLater(l){const d=l.txns.filter(t=>t.type!=='issue'&&t.type!=='fee').map(t=>t.date).sort()[0];return d||''}
 function loanLocked(l){return l.txns.some(t=>t.type!=='issue'&&t.type!=='fee')}
 function editLoan(id){if(!need('admin'))return;
   const l=getLoan(id);if(!l)return;const lock=loanLocked(l),fee=l.txns.find(t=>t.type==='fee'),r=l.rates||[l.rate,l.rate,l.rate,l.rate];
@@ -1000,9 +1020,9 @@ function editLoan(id){if(!need('admin'))return;
   <div class="tw"><table><thead><tr><th>Description</th><th>Karat</th><th>Gross g</th><th>Net g</th><th class="n">Value</th><th></th></tr></thead><tbody id="elRows"></tbody></table></div>
   <div class="tools"><button class="sec sm" onclick="elItems.push({desc:'',karat:22,gross:'',net:''});elRender()">+ Add article</button></div>
   <h3>Amount and interest</h3>
-  ${lock?`<div class="warn">This loan already has payments or other entries after it was issued, so the amount, date and interest terms are locked. To change them, undo those entries first (Ledger › Edit › Undo), then edit the loan.</div>`:''}
+  ${lock?`<div class="warn">This loan already has payments or other entries after it was issued. The <b>loan date</b> can still be changed (up to ${dmy(firstLater(l))}, the date of the first later entry): the interest in each later payment is then worked out again. The amount and interest terms are locked; to change them, undo those entries first (Ledger › Edit › Undo).</div>`:''}
   <div class="row"><div><label for="elAmt">Loan amount (₹)</label><input type="number" id="elAmt" min="1" step="1" value="${l.principal0}" ${dis} oninput="elCalc()"></div>
-   <div><label for="elDate">Loan date</label><input type="date" id="elDate" value="${l.date}" ${dis}></div>
+   <div><label for="elDate">Loan date</label><input type="date" id="elDate" value="${l.date}" max="${firstLater(l)||today()}"></div>
    <div><label for="elTen">Tenure (months)</label><input type="number" id="elTen" min="1" step="1" value="${l.tenure}" ${dis}></div>
    <div><label for="elFee">Processing fee (₹)</label><input type="number" id="elFee" min="0" step="1" value="${fee?fee.amount:0}" ${dis}></div></div>
   <div class="row"><div><label for="elR1">Month 1 rate %</label><input type="number" id="elR1" step="0.01" min="0" value="${r[0]}" ${dis}></div><div><label for="elR2">Month 2 rate %</label><input type="number" id="elR2" step="0.01" min="0" value="${r[1]}" ${dis}></div>
@@ -1042,8 +1062,11 @@ async function saveLoanEdit(id){if(!need('admin'))return;
   if(items.some(i=>i.gross<i.net))return E('Gross weight cannot be less than net weight.');
   let amt=l.principal0,date=l.date,ten=l.tenure,fee=0,rates=l.rates,pen=l.penalty||0;
   const feeT=l.txns.find(t=>t.type==='fee');fee=feeT?feeT.amount:0;
+  date=$('#elDate').value;if(!date)return E('Enter the loan date.');if(date>today())return E('The loan date cannot be in the future.');
+  if(lock&&date>firstLater(l))return E('The loan date cannot be after the first later entry ('+dmy(firstLater(l))+').');
+  if(lock&&date!==l.date&&!live(l))return E('This loan is closed. Its date cannot be changed.');
   if(!lock){
-    amt=r2(parseFloat($('#elAmt').value)||0);date=$('#elDate').value;ten=parseInt($('#elTen').value)||0;fee=r2(parseFloat($('#elFee').value)||0);pen=parseFloat($('#elPen').value)||0;
+    amt=r2(parseFloat($('#elAmt').value)||0);ten=parseInt($('#elTen').value)||0;fee=r2(parseFloat($('#elFee').value)||0);pen=parseFloat($('#elPen').value)||0;
     rates=['#elR1','#elR2','#elR3','#elR4'].map(k=>parseFloat($(k).value));
     if(!(amt>0))return E('Enter the loan amount.');if(!date)return E('Enter the loan date.');if(date>today())return E('The loan date cannot be in the future.');
     if(!(ten>=1))return E('Tenure must be at least 1 month.');if(rates.some(x=>isNaN(x)||x<0))return E('Enter all four interest rates.');if(fee<0||fee>=amt)return E('The fee must be less than the loan amount.');
@@ -1068,6 +1091,16 @@ async function saveLoanEdit(id){if(!need('admin'))return;
   // apply
   const oldNo=l.no;l.no=no;l.custId=cust;l.packet=Object.assign({},l.packet||{},{no:pkt||('PK'+String(no).replace(/\D/g,'').padStart(5,'0'))});
   l.items=items.map(it=>Object.assign(it,{value:r2(elValue(l,it))}));l.netWt=netWt;l.value=value;
+  if(lock&&date!==l.date){
+    const keep=JSON.stringify([l.date,l.txns,l.maturity]);const iss=l.txns.find(t=>t.type==='issue'),feeX=l.txns.find(t=>t.type==='fee');
+    const old=l.date;l.date=date;if(iss)iss.date=date;if(feeX)feeX.date=date;
+    const bad=resplitLoan(l);
+    if(bad){const k=JSON.parse(keep);l.date=k[0];l.txns.splice(0,l.txns.length,...k[1]);l.maturity=k[2];return E(bad)}
+    if(l.moves&&l.moves[0]&&l.moves[0].from==='New pledge')l.moves[0].d=date;
+    rebuildLoan(l,l.status==='auction');
+    if(l.txns.some(t=>t.type==='renew')===false)l.maturity=addMonths(date,l.tenure);
+    ch.push('Interest in later payments recalculated');
+  }
   if(!lock){
     const iss=l.txns.find(t=>t.type==='issue');if(iss){iss.amount=amt;iss.date=date}
     if(feeT){if(fee>0){feeT.amount=fee;feeT.date=date}else l.txns.splice(l.txns.indexOf(feeT),1)}
