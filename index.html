@@ -1505,15 +1505,20 @@ async function delLoanPhoto(id,pid){if(!need('photo'))return;
 
 /* ============ PRINT DOCS ============ */
 function head(){const s=db.settings,lg=blob(s.logo);return`<div style="display:flex;align-items:center;justify-content:center;gap:16px">${lg?`<img src="${lg}" alt="" style="height:2.4cm;width:2.4cm;object-fit:contain;flex:none">`:''}<div style="text-align:center"><h2 style="margin:2px">${esc(s.company)}</h2><div>${esc(s.address)}${s.phone?' · Ph: '+esc(s.phone):''}${s.licence?'<br>Licence: '+esc(s.licence):''}</div></div></div><hr>`}
+function loanShares(l){ // the loan amount split over the articles in proportion to their gold value (by net weight if no value); adds up exactly
+  const it=l.items||[],P=+l.principal0||0;if(!it.length)return[];
+  let w=it.map(i=>+i.value||0);if(!w.some(x=>x>0))w=it.map(i=>+i.net||0);if(!w.some(x=>x>0))w=it.map(()=>1);
+  const tot=w.reduce((a,b)=>a+b,0),out=w.map(x=>Math.floor(P*x/tot));out[out.length-1]=r2(P-out.slice(0,-1).reduce((a,b)=>a+b,0));return out;
+}
 function printTicket(id){
   const l=getLoan(id);if(!l)return;const c=getCust(l.custId)||{};
-  const cp=blob(c.photo),ops=(l.photos||[]).map(blob).filter(Boolean);
+  const cp=blob(c.photo),ops=(l.photos||[]).map(blob).filter(Boolean),share=loanShares(l);
   showDoc(`${head()}<h3>GOLD LOAN PLEDGE TICKET</h3>
   <div style="display:flex;gap:12px;align-items:flex-start"><div style="flex:1"><table style="width:100%;border-collapse:collapse"><tr><td>Loan no: <b>${esc(l.no)}</b></td><td>Date: ${dmy(l.date)}</td></tr>
   <tr><td>Name: <b>${esc(c.name)}</b></td><td>Phone: ${esc(c.phone)}</td></tr><tr><td colspan="2">Address: ${esc(c.addr)} &nbsp; ${esc(c.idType)}: ${esc(c.idNo)}</td></tr>
   <tr><td>Loan amount: <b>${money(l.principal0)}</b></td><td>Packet no: ${esc((l.packet||{}).no||'—')}</td></tr><tr><td colspan="2">Interest: ${esc(rateText(l))}</td></tr><tr><td>Maturity: <b>${dmy(l.maturity)}</b></td><td>Penal interest: ${l.penalty}% per month after maturity</td></tr></table></div>${cp?`<img src="${cp}" alt="Customer photo" style="width:3.4cm;height:4.2cm;object-fit:cover;border:1px solid #444">`:''}</div>
-  <h3 style="text-align:left;margin-top:12px">Pledged articles</h3><table style="width:100%;border-collapse:collapse"><tr><th>Description</th><th>Karat</th><th>Gross g</th><th>Net g</th><th>Value</th></tr>${l.items.map(i=>`<tr><td>${esc(i.desc)}</td><td>${i.karat}K</td><td>${fmt(i.gross)}</td><td>${fmt(i.net)}</td><td>${fmt(i.value)}</td></tr>`).join('')}
-  <tr><td colspan="3"><b>Total</b></td><td><b>${fmt(l.netWt)}</b></td><td><b>${fmt(l.value)}</b></td></tr></table>
+  <h3 style="text-align:left;margin-top:12px">Pledged articles</h3><table style="width:100%;border-collapse:collapse"><tr><th>Description</th><th>Karat</th><th>Gross g</th><th>Net g</th><th>Loan amount</th></tr>${l.items.map((i,k)=>`<tr><td>${esc(i.desc)}</td><td>${i.karat}K</td><td>${fmt(i.gross)}</td><td>${fmt(i.net)}</td><td>${fmt(share[k])}</td></tr>`).join('')}
+  <tr><td colspan="3"><b>Total</b></td><td><b>${fmt(l.netWt)}</b></td><td><b>${fmt(l.principal0)}</b></td></tr></table>
   ${ops.length?`<h3 style="text-align:left;margin-top:12px">Photograph of pledged ornaments</h3><div style="display:flex;flex-wrap:wrap;gap:8px">${ops.map(d=>`<img src="${d}" alt="Ornament photo" style="height:4.6cm;max-width:48%;object-fit:contain;border:1px solid #444">`).join('')}</div>`:''}
   <p style="font-size:12px">Interest is charged on the outstanding principal per month, pro-rata by day.${l.rates?' The rate depends on how long interest stays unpaid, and the applicable rate is charged from the first day of the period. Once all interest due is paid, the next period starts at the month-1 rate.':''} If the loan is not repaid within ${db.settings.auctionDays} days after maturity, the pledged articles may be sold by auction after due notice, as per law. Please keep this ticket safe; it is needed to redeem the articles.</p>
   <br><br><table style="width:100%;border:0"><tr><td style="border:0">Borrower signature</td><td style="border:0;text-align:right">Authorised signatory</td></tr></table>`,'pledge-ticket-'+l.no+'.html');
