@@ -996,7 +996,9 @@ function resplitLoan(l){
     if(t.type==='issue'){x.principal=t.amount;if(x.rates)x.segs=[{s:t.date,p:t.amount}];x.cycStart=t.date;x.lastCalc=t.date}
     else if(t.type==='topup')addPrincipal(x,t.date,t.amount);
     else if(['payment','renew','close','auction'].includes(t.type)){
-      const tot=r2((t.int||0)+(t.pen||0)+(t.prin||0)),a=settle(x,t.date,tot);
+      const tot=r2((t.int||0)+(t.pen||0)+(t.prin||0)-(t.xint||0));let a;
+      if(t.split){const s=settleSplit(x,t.date,r2((t.int||0)+(t.pen||0)),t.prin||0,(t.waive||0)>0);a={int:r2(s.int+s.xint),pen:s.pen,prin:s.prin};if(s.xint>0)t.xint=s.xint;else delete t.xint;if(s.waive>0)t.waive=s.waive;else delete t.waive}
+      else{a=settle(x,t.date,tot);if(t.xint)a.int=r2(a.int+t.xint)}
       if(r2(a.int+a.pen+a.prin)<tot-0.009)return`The ${t.type} of ${money(tot)} on ${dmy(t.date)} would be more than the balance due with the new date.`;
       if(t.type==='close'&&(x.principal>0.009||x.intDue>0.009||x.penDue>0.009))return`With the new date, the closing payment on ${dmy(t.date)} no longer covers the interest due. Undo the closing first, change the date, then close the loan again.`;
       if(t.type==='renew')x.maturity=addMonths(t.date,x.tenure);
@@ -1120,7 +1122,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='13-12-2026 22:30';
+const APP_BUILD='13-12-2026 23:00';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1177,6 +1179,19 @@ function settle(l,date,amount){ // bring accrual to date, then apply payment: in
   }
   return{int:pi,pen:pp,prin:pr};
 }
+function settleSplit(l,date,I,P,waive){ // interest (with penal) and principal received separately
+  const a=accrue(l,date);l.intDue=r2(l.intDue+a.int);l.penDue=r2(l.penDue+a.pen);l.lastCalc=date;
+  const pi=r2(Math.min(I,l.intDue));l.intDue=r2(l.intDue-pi);let rem=r2(I-pi);
+  const pp=r2(Math.min(rem,l.penDue));l.penDue=r2(l.penDue-pp);rem=r2(rem-pp);
+  let wv=0;if(waive&&(l.intDue>0||l.penDue>0)){wv=r2(l.intDue+l.penDue);l.intDue=0;l.penDue=0}
+  const pr=r2(Math.min(P,l.principal));l.principal=r2(l.principal-pr);
+  if(l.rates&&l.segs){
+    l.cycPaid=r2((l.cycPaid||0)+pi);
+    if(l.intDue<=0&&l.penDue<=0){l.cycStart=date;l.segs=[{s:date,p:l.principal}];l.cycPaid=0}
+    else if(pr>0){const g=l.segs[l.segs.length-1];if(g)g.e=date;l.segs.push({s:date,p:l.principal})}   // interest still due: smaller principal from today, same period
+  }
+  return{int:pi,pen:pp,prin:pr,xint:rem,waive:wv};
+}
 function addPrincipal(l,date,amt){ // top-up: accrue first, then the larger principal runs from this date in the same period
   const a=accrue(l,date);l.intDue=r2(l.intDue+a.int);l.penDue=r2(l.penDue+a.pen);l.lastCalc=date;
   l.principal=r2(l.principal+amt);
@@ -1191,7 +1206,7 @@ function replay(l,d){
     if(t.type==='issue'){x.principal=t.amount;if(x.rates)x.segs=[{s:t.date,p:t.amount}];x.cycStart=t.date;x.lastCalc=t.date;x.issued=true}
     else if(t.type==='topup')addPrincipal(x,t.date,t.amount);
     else if(t.type==='payment'||t.type==='renew'||t.type==='close'||t.type==='auction'){
-      settle(x,t.date,r2((t.int||0)+(t.pen||0)+(t.prin||0)));
+      if(t.split)settleSplit(x,t.date,r2((t.int||0)+(t.pen||0)),t.prin||0,(t.waive||0)>0);else settle(x,t.date,r2((t.int||0)+(t.pen||0)+(t.prin||0)-(t.xint||0)));
       if(t.type==='renew')x.maturity=addMonths(t.date,x.tenure);
       if(t.type==='close')x.status='closed';
       if(t.type==='auction')x.status='auctioned';
@@ -1455,9 +1470,12 @@ function viewLoan(id,asOf){
   <div id="aErr" class="err"></div>
   <div class="card" style="margin-top:12px">
    <div class="row"><div><label for="payAcc">Cash / bank ledger for this entry</label><select id="payAcc" onchange="state.acc=this.value">${cbOptions(state.acc)}</select></div>
-   <div><label for="pAmt">Receive payment (₹)</label><input type="number" id="pAmt" min="0" step="0.01" placeholder="Interest first, then principal"></div>
-   <div style="align-self:end"><button onclick="doPay('${I}')">Receive payment</button></div></div>
-   <div class="tools"><button class="sec sm" onclick="$('#pAmt').value=${d.charges}">Fill interest + charges</button><button class="grn sm" onclick="doClose('${I}')">Close loan &amp; release gold</button><button class="sec sm" onclick="doRenew('${I}')">Renew (pay interest &amp; extend ${l.tenure} mo)</button></div>
+   <div><label for="pInt">Interest received (₹)</label><input type="number" id="pInt" min="0" step="0.01" placeholder="Due: ${fmt(d.charges)}" oninput="payTotal()"></div>
+   <div><label for="pPrin">Principal received (₹)</label><input type="number" id="pPrin" min="0" step="0.01" placeholder="Outstanding: ${fmt(d.prin)}" oninput="payTotal()"></div>
+   <div><label for="pShort">If interest is less than due</label><select id="pShort"><option value="keep">Keep the rest as due</option><option value="discount">Give it as discount</option></select></div></div>
+   <div class="row"><div><label for="pAmt">Or total amount (₹), split automatically</label><input type="number" id="pAmt" min="0" step="0.01" placeholder="Interest first, then principal"></div>
+   <div style="align-self:end"><b id="pSum" style="display:block;margin-bottom:6px"></b><button onclick="doPay('${I}')">Receive payment</button></div></div>
+   <div class="tools"><button class="sec sm" onclick="$('#pInt').value=${d.charges};payTotal()">Fill interest + charges</button><button class="grn sm" onclick="doClose('${I}')">Close loan &amp; release gold</button><button class="sec sm" onclick="doRenew('${I}')">Renew (pay interest &amp; extend ${l.tenure} mo)</button></div>
    <div class="row"><div><label for="tAmt">Top-up amount (₹), paid out from the ledger above</label><input type="number" id="tAmt" min="0" step="1"></div><div style="align-self:end"><button class="sec" onclick="doTopup('${I}')">Add top-up</button></div></div>
    <small style="color:var(--mut)">Max loan on this gold: ${money(maxLoan(l))} (at the LTV and rate when pledged).</small></div>
   <div class="tools"><button class="sec sm" onclick="editPacket('${I}')">Edit packet / location</button>
@@ -1484,12 +1502,35 @@ async function txnDate(l){
   if(d>today()&&!await ask('This date is in the future. Continue?','Continue'))return null;
   e.textContent='';seedChart();return d;
 }
+// ---- Interest and principal received separately. Interest may be more (extra interest) or less than the amount due:
+// the shortfall either stays due or is given as a discount. A plain total is still split automatically (interest first).
+function manualPay(d){
+  const g=k=>{const v=($(k)||{}).value;return v===''||v==null?null:r2(parseFloat(v))};
+  const I=g('#pInt'),P=g('#pPrin'),disc=($('#pShort')||{}).value==='discount';
+  if(I===null&&P===null)return null;
+  const i=I||0,p=P||0;if(isNaN(i)||isNaN(p)||i<0||p<0)return{err:'Enter valid amounts.'};
+  return{i,p,disc,short:r2(Math.max(0,d.charges-i)),extra:r2(Math.max(0,i-d.charges))};
+}
+function payNote(a){const s=[];if(a.xint>0)s.push(`incl. ${money(a.xint)} extra interest`);if(a.waive>0)s.push(`${money(a.waive)} interest given as discount`);return s.length?' ('+s.join(', ')+')':''}
+function splitTxn(type,date,a,acc,note){const t={date,type,amount:r2(a.int+a.xint+a.pen+a.prin),int:r2(a.int+a.xint),pen:a.pen,prin:a.prin,acc,note:note+payNote(a),split:true};if(a.xint>0)t.xint=a.xint;if(a.waive>0)t.waive=a.waive;return t}
+function payTotal(){const g=k=>parseFloat(($(k)||{}).value)||0,e=$('#pSum');if(!e)return;const s=g('#pInt')+g('#pPrin');e.textContent=s?'Total received: '+money(s):''}
 async function doPay(id){if(!need('loan'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
-  const amt=r2(parseFloat($('#pAmt').value)||0),d=dues(l,date);
-  if(amt<=0){$('#aErr').textContent='Enter the payment amount.';return}
-  if(amt>d.total){$('#aErr').textContent='Amount is more than the total due ('+money(d.total)+'). Use "Close loan" to settle fully.';return}
-  if(l.rp&&amt>=d.total){$('#aErr').textContent='This gold is repledged. Release it on the Repledge page before taking the full amount.';return}
+  const d=dues(l,date),m=manualPay(d),E=t=>{$('#aErr').textContent=t};
+  if(m){
+    if(m.err)return E(m.err);
+    if(m.i+m.p<=0)return E('Enter the interest and/or principal received.');
+    if(m.p>d.prin+0.004)return E('Principal received is more than the principal outstanding ('+money(d.prin)+').');
+    if(m.p>=d.prin-0.004&&d.prin>0)return E('This pays off the whole principal. Use "Close loan & release gold" instead (fill the interest box first if the interest is different).');
+    if(m.short>0&&m.disc&&!await ask(`Interest due is ${money(d.charges)} but ${money(m.i)} is received. Give ${money(m.short)} as a discount (it will not be collected later)?`,'Give discount'))return;
+    const a=settleSplit(l,date,m.i,m.p,m.disc);
+    addTxn(l,splitTxn('payment',date,a,accOf(),m.p>0?'Part payment':'Interest payment'));
+    save();toast('Payment recorded'+(a.waive>0?' with discount':l.intDue+l.penDue>0.004?' · '+money(l.intDue+l.penDue)+' interest still due':''));viewLoan(id,date);return;
+  }
+  const amt=r2(parseFloat($('#pAmt').value)||0);
+  if(amt<=0)return E('Enter the interest and principal received, or a total amount.');
+  if(amt>d.total)return E('Amount is more than the total due ('+money(d.total)+'). Use "Close loan" to settle fully.');
+  if(l.rp&&amt>=d.total)return E('This gold is repledged. Release it on the Repledge page before taking the full amount.');
   const a=settle(l,date,amt);
   addTxn(l,{date,type:'payment',amount:amt,int:a.int,pen:a.pen,prin:a.prin,acc:accOf(),note:a.prin>0?'Part payment':'Interest payment'});
   save();toast('Payment recorded');viewLoan(id,date);
@@ -1505,21 +1546,30 @@ async function doTopup(id){if(!need('loan'))return;
 }
 async function doRenew(id){if(!need('loan'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
-  const d=dues(l,date),acc=accOf();
-  if(!await ask(`Collect ${money(d.charges)} (interest + charges) into ${accName(acc)} and extend maturity by ${l.tenure} months?`,'Renew loan'))return;
-  const a=settle(l,date,d.charges);
+  const d=dues(l,date),acc=accOf(),m=manualPay(d)||{i:d.charges,p:0,short:0,extra:0,disc:false};
+  if(m.err){$('#aErr').textContent=m.err;return}
+  if(m.p>0){$('#aErr').textContent='Renewal collects interest only. Leave the principal box empty (take principal as a separate payment).';return}
+  if(m.short>0&&!m.disc){$('#aErr').textContent=`Interest received is ${money(m.short)} less than due. To renew anyway, choose "Give it as discount" below the boxes.`;return}
+  if(!await ask(`Collect ${money(m.i)} interest${m.extra?' (including '+money(m.extra)+' extra)':''}${m.short?' (discount '+money(m.short)+')':''} into ${accName(acc)} and extend maturity by ${l.tenure} months?`,'Renew loan'))return;
+  const a=settleSplit(l,date,m.i,0,m.disc);
   l.maturity=addMonths(date,l.tenure);l.renewals++;
-  addTxn(l,{date,type:'renew',amount:d.charges,int:a.int,pen:a.pen,prin:0,acc,note:'Renewed until '+dmy(l.maturity)});
+  addTxn(l,splitTxn('renew',date,a,acc,'Renewed until '+dmy(l.maturity)));
   save();toast('Loan renewed');viewLoan(id,date);
 }
 async function doClose(id){if(!need('loan'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
   if(l.rp){$('#aErr').textContent='This gold is repledged. Release it on the Repledge page first.';return}
-  const d=dues(l,date),acc=accOf();
-  if(!await ask(`Collect ${money(d.total)} into ${accName(acc)} and release the gold to the customer?`,'Close loan'))return;
-  const a=settle(l,date,d.total);
+  const d=dues(l,date),acc=accOf(),m0=manualPay(d);
+  if(m0&&m0.err){$('#aErr').textContent=m0.err;return}
+  const m=m0?{i:($('#pInt').value===''?d.charges:m0.i),p:d.prin,disc:m0.disc}:{i:d.charges,p:d.prin,disc:false};
+  m.short=r2(Math.max(0,d.charges-m.i));m.extra=r2(Math.max(0,m.i-d.charges));
+  if(m0&&$('#pPrin').value!==''&&Math.abs(m0.p-d.prin)>0.004){$('#aErr').textContent='To close the loan the principal must be '+money(d.prin)+'. Clear the principal box or enter that amount.';return}
+  if(m.short>0&&!m.disc){$('#aErr').textContent=`Interest received is ${money(m.short)} less than due. To close anyway, choose "Give it as discount" below the boxes.`;return}
+  const tot=r2(m.i+m.p);
+  if(!await ask(`Collect ${money(tot)} (principal ${money(m.p)} + interest ${money(m.i)}${m.extra?', including '+money(m.extra)+' extra':''}${m.short?', discount '+money(m.short):''}) into ${accName(acc)} and release the gold to the customer?`,'Close loan'))return;
+  const a=settleSplit(l,date,m.i,m.p,m.disc);
   l.status='closed';l.closedDate=date;
-  addTxn(l,{date,type:'close',amount:d.total,int:a.int,pen:a.pen,prin:a.prin,acc,note:'Loan closed, gold released'});
+  addTxn(l,splitTxn('close',date,a,acc,'Loan closed, gold released'));
   pushMove(l,date,'Released to customer','Loan closed');
   save();toast('Loan closed');viewLoan(id,date);
 }
