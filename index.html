@@ -108,7 +108,7 @@ const fmt=n=>Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximu
 const money=n=>'₹'+fmt(n);
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>iso(new Date());
-const dmy=s=>s?s.split('-').reverse().join('-'):'';
+const dmy=s=>{if(!s)return'';const p=String(s).slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0].slice(-2):String(s)};
 const days=(a,b)=>{const A=a.split('-').map(Number),B=b.split('-').map(Number);return Math.round((Date.UTC(B[0],B[1]-1,B[2])-Date.UTC(A[0],A[1]-1,A[2]))/864e5)};
 function addMonths(s,n){const [y,m,d]=s.split('-').map(Number);const t=new Date(y,m-1+n,1);const last=new Date(t.getFullYear(),t.getMonth()+1,0).getDate();t.setDate(Math.min(d,last));return iso(t)}
 function addDays(s,n){const [y,m,d]=s.split('-').map(Number);return iso(new Date(y,m-1,d+n))}
@@ -288,7 +288,7 @@ async function openFolder(h){
   try{await kvSet('dir',h)}catch(e){}
   unconfirmed=false;saveErr=false;extChanged=false;
   if(!r.d){if(!db.settings.logo)await addDefaultLogo();await writeData()}   // a new folder: write the first data file before the app opens
-  boot='ready';route();updSaveState();
+  boot='ready';route();updSaveState();setTimeout(fetchGoldRate,1500);clearInterval(window.__rateT);window.__rateT=setInterval(fetchGoldRate,30*60000);
   if(r.d&&!r.d.rev)save();   // a file from the earlier version: save it once with change tracking
   clearInterval(watchT);watchT=setInterval(checkExternal,WEB?8000:5000);
 }
@@ -1120,13 +1120,16 @@ async function saveLoanEdit(id){if(!need('editloan'))return;
   if(oldNo!==l.no||ch.some(x=>!x.startsWith('Packet')))setTimeout(()=>{if(modalOpen())toast('Reprint the pledge ticket so the customer has the corrected details')},300);
 }
 function loanEditsHTML(l){
-  if(!l.edits||!l.edits.length)return'';
-  return`<h3>Changes made after issue</h3><div class="tw"><table><thead><tr><th>When</th><th>By</th><th>Reason</th><th>Changes</th></tr></thead><tbody>${l.edits.slice().reverse().map(e=>`<tr><td>${dmy(String(e.on).slice(0,10))} ${String(e.on).slice(11,16)}</td><td>${esc(e.by||'')}</td><td>${esc(e.why||'')}</td><td>${e.changes.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`;
+  const rl=l.renewedTo&&getLoan(l.renewedTo),rf=l.renewedFrom&&getLoan(l.renewedFrom);
+  const link=(x,txt)=>`<div class="warn" style="margin:10px 0">${txt} <a href="javascript:void 0" onclick="viewLoan('${esc(x.id)}')"><b>${esc(x.no)}</b></a></div>`;
+  const rh=(rl?link(rl,'This loan was renewed into'):'')+(rf?link(rf,'Renewal of'):'');
+  if(!l.edits||!l.edits.length)return rh;
+  return rh+`<h3>Changes made after issue</h3><div class="tw"><table><thead><tr><th>When</th><th>By</th><th>Reason</th><th>Changes</th></tr></thead><tbody>${l.edits.slice().reverse().map(e=>`<tr><td>${dmy(String(e.on).slice(0,10))} ${String(e.on).slice(11,16)}</td><td>${esc(e.by||'')}</td><td>${esc(e.why||'')}</td><td>${e.changes.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='14-12-2026 19:02';
+const APP_BUILD='14-12-2026 23:55';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1140,6 +1143,9 @@ if(WEB){
   try{const u=new URL(location.href);if(u.searchParams.has('v')&&!u.searchParams.has('code')){u.searchParams.delete('v');history.replaceState(null,'',u.pathname+(u.search||'')+u.hash)}}catch(e){}
   setTimeout(checkUpdate,8000);setInterval(checkUpdate,5*60000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&typeof fetchGoldRate==='function')fetchGoldRate()});
+if(0){
 }
 /* ============ PARTIES (ACCOUNTS PAYABLE) ============ */
 // The chart of accounts has one "Accounts Payable" account. Each party's bills and payments are posted to it with the
@@ -1434,6 +1440,36 @@ async function reopenMonth(mm){if(!need('admin'))return;
   if(!await ask(`Reopen ${mLabel(mm)}? Entries dated in it can then be changed by everyone with permission. Close it again when done.`,'Reopen'))return;
   L.status='reopened';(L.log=L.log||[]).push(`${dmy(today())} reopened by ${curUser.username}`);save();toast(mLabel(mm)+' reopened');refresh();
 }
+/* ============ GOLD RATE FROM AKGSMA ============ */
+// A small job on GitHub reads the 22K rate from akgsma.com every 30 minutes during the day and saves gold-rate.json
+// next to the app. The app reads that file and sets the gold rate (24K = 22K × 24/22, so 22K and 18K match the board).
+// A rate typed by an administrator in Settings wins for that day.
+const RATE_URL=(location.protocol==='https:'?location.origin+location.pathname.replace(/[^/]*$/,''):'https://maneesh2224.github.io/aashreya/')+'gold-rate.json';
+let goldFeed=null,goldFeedErr='';
+const k22of=g24=>r2(g24*22/24);
+async function fetchGoldRate(){
+  if(boot!=='ready'||db.settings.autoRate===false)return;
+  try{const r=await fetch(RATE_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+    if(!(j&&+j.k22>0&&/^\d{4}-\d{2}-\d{2}$/.test(j.date)))throw new Error('no rate in the file');goldFeed=j;goldFeedErr='';applyGoldRate(j)}
+  catch(e){goldFeedErr=(e&&e.message)||'not reachable'}
+}
+function applyGoldRate(j){
+  const s=db.settings,cur=s.rateSrc||{};
+  if(j.date>today())return;
+  if(cur.manual&&cur.date>=j.date)return;                 // an administrator typed today's rate
+  if(!cur.manual&&cur.date===j.date&&+cur.k22===+j.k22)return;
+  if(cur.date&&cur.date>j.date)return;
+  s.gold24=+j.k22*24/22;s.rateSrc={date:j.date,k22:+j.k22,k18:j.k18?+j.k18:null,silver:j.silver?+j.silver:null,at:new Date().toISOString(),src:'AKGSMA'};
+  save();toast(`Gold rate updated from AKGSMA: 22K ₹${fmt(+j.k22)} per gram (${dmy(j.date)})`);
+  const p=curPage();if(p==='newloan'&&typeof calcNew==='function'){try{calcNew()}catch(e){}}else scheduleRemote(true);
+}
+function goldRateCard(){ // shown on the dashboard
+  const s=db.settings,rs=s.rateSrc||{},k22=k22of(s.gold24),td=today(),auto=s.autoRate!==false;
+  const old=!rs.date||rs.date<td;
+  return`<div class="card" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px"><div><b>Gold rate today:</b> 22K ₹${fmt(k22)} per gram <span style="color:var(--mut)">· 24K ₹${fmt(s.gold24)} · 18K ₹${fmt(r2(s.gold24*18/24))}</span><br>
+   <small style="color:var(--mut)">${rs.src==='AKGSMA'?`From AKGSMA (akgsma.com) for ${dmy(rs.date)}, updated ${new Date(rs.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}`:rs.manual?`Entered by ${esc(rs.by||'administrator')} on ${dmy(rs.date)}`:'Entered in Settings'}</small></div>
+   ${old?`<div class="warn" style="margin:0">${auto?`Today's AKGSMA rate has not arrived yet${goldFeedErr?' ('+esc(goldFeedErr)+')':''}. Loans use the rate of ${rs.date?dmy(rs.date):'the last update'} until it does.`:'Automatic update is off.'}${can('admin')?' Type today\'s rate in Settings if needed.':''}</div>`:''}</div>`;
+}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -1441,7 +1477,7 @@ async function reopenMonth(mm){if(!need('admin'))return;
 // When the customer pays all interest and penal due, a new period starts at the month-1 rate.
 // Penal interest (l.penalty % per month) is extra, on principal, only for days after maturity.
 const slabRate=(l,e)=>{const r=l.rates;return e<=30?r[0]:e<=60?r[1]:e<=180?r[2]:r[3]};
-const wk=d=>d<=0?0:Math.ceil(d/7);
+const wk=d=>d<=0?0:4*Math.floor((d-1)/30)+Math.min(4,Math.ceil(((d-1)%30+1)/7));
 function slabWeeks(l,t){const D=Math.max(0,days(l.cycStart,t));return{D,W:Math.max(wk(D),firstWeekDue(l,t)?1:0)}}
 function slabInt(l,t){
   if((db.settings.intMode||'week')==='week'){ // weeks since the period began, rounded up; rate ÷ 4 per week
@@ -1582,7 +1618,7 @@ function dash(){
   const td=today();
   let colIn=0;db.loans.forEach(l=>l.txns.forEach(t=>{if(t.date===td&&['payment','renew','close','auction','fee'].includes(t.type))colIn+=t.amount}));
   const soon=act.filter(l=>!isOverdue(l)&&days(td,l.maturity)<=7).sort((a,b)=>a.maturity.localeCompare(b.maturity));
-  return`<h2>Dashboard</h2>${backupReminder()}
+  return`<h2>Dashboard</h2>${goldRateCard()}${backupReminder()}
   ${db.settings.gold24>0?'':`<div class="warn"><b>Set today's gold rate first.</b> Open <a href="#setup">Settings</a> and enter the 24K gold rate per gram so loan values can be calculated.</div>`}
   <div class="grid">
    <div class="stat"><span>Active loans</span><b>${act.length}</b></div>
@@ -1785,7 +1821,7 @@ function viewLoan(id,asOf){
    <div><label for="pShort">If interest is less than due</label><select id="pShort"><option value="keep">Keep the rest as due</option><option value="discount">Give it as discount</option></select></div></div>
    <div class="row"><div><label for="pAmt">Or total amount (₹), split automatically</label><input type="number" id="pAmt" min="0" step="0.01" placeholder="Interest first, then principal"></div>
    <div style="align-self:end"><b id="pSum" style="display:block;margin-bottom:6px"></b><button onclick="doPay('${I}')">Receive payment</button></div></div>
-   <div class="tools"><button class="sec sm" onclick="$('#pInt').value=${d.charges};payTotal()">Fill interest + charges</button><button class="grn sm" onclick="doClose('${I}')">Close loan &amp; release gold</button><button class="sec sm" onclick="doRenew('${I}')">Renew (pay interest &amp; extend ${l.tenure} mo)</button></div>
+   <div class="tools"><button class="sec sm" onclick="$('#pInt').value=${d.charges};payTotal()">Fill interest + charges</button><button class="grn sm" onclick="doClose('${I}')">Close loan &amp; release gold</button><button class="sec sm" onclick="doRenew('${I}')">Renew (pay interest · new loan number)</button></div>
    <div class="row"><div><label for="tAmt">Top-up amount (₹), paid out from the ledger above</label><input type="number" id="tAmt" min="0" step="1"></div><div style="align-self:end"><button class="sec" onclick="doTopup('${I}')">Add top-up</button></div></div>
    <small style="color:var(--mut)">Max loan on this gold: ${money(maxLoan(l))} (at the LTV and rate when pledged).</small></div>
   <div class="tools"><button class="sec sm" onclick="editPacket('${I}')">Edit packet / location</button>
@@ -1856,16 +1892,29 @@ async function doTopup(id){if(!need('loan'))return;
   save();toast('Top-up added');viewLoan(id,date);
 }
 async function doRenew(id){if(!need('loan'))return;
+  // Renewal = the old loan is closed (interest collected) and a new loan with a new number is opened for the
+  // remaining principal, with the same gold, packet, photos, rates and tenure. No cash moves for the principal carried over.
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
+  const E=t=>{$('#aErr').textContent=t};
+  if(l.rp)return E('This gold is repledged. Release it on the Repledge page before renewing.');
   const d=dues(l,date),acc=accOf(),m=manualPay(d)||{i:d.charges,p:0,short:0,extra:0,disc:false};
-  if(m.err){$('#aErr').textContent=m.err;return}
-  if(m.p>0){$('#aErr').textContent='Renewal collects interest only. Leave the principal box empty (take principal as a separate payment).';return}
-  if(m.short>0&&!m.disc){$('#aErr').textContent=`Interest received is ${money(m.short)} less than due. To renew anyway, choose "Give it as discount" below the boxes.`;return}
-  if(!await ask(`Collect ${money(m.i)} interest${m.extra?' (including '+money(m.extra)+' extra)':''}${m.short?' (discount '+money(m.short)+')':''} into ${accName(acc)} and extend maturity by ${l.tenure} months?`,'Renew loan'))return;
-  const a=settleSplit(l,date,m.i,0,m.disc);
-  l.maturity=addMonths(date,l.tenure);l.renewals++;
-  addTxn(l,splitTxn('renew',date,a,acc,'Renewed until '+dmy(l.maturity)));
-  save();toast('Loan renewed');viewLoan(id,date);
+  if(m.err)return E(m.err);
+  const pc=r2(m.p||0);if(pc>=d.prin-0.004)return E('That pays off the whole principal. Use "Close loan & release gold" instead.');
+  if(m.short>0&&!m.disc)return E(`Interest received is ${money(m.short)} less than due. To renew anyway, choose "Give it as discount" below the boxes.`);
+  await syncNow();
+  const s=db.settings,n=nextLoanNo(),no=s.prefix+String(n).padStart(5,'0'),np=r2(d.prin-pc);
+  if(!await ask(`Renew ${l.no}:\n\n• Collect ${money(m.i+pc)} into ${accName(acc)} (interest ${money(m.i)}${m.extra?', including '+money(m.extra)+' extra':''}${m.short?', discount '+money(m.short):''}${pc?' + principal '+money(pc):''}).\n• ${l.no} is closed.\n• New loan ${no} of ${money(np)} starts ${dmy(date)} for ${l.tenure} months, with the same gold, packet, photos and interest rates.`,'Renew loan'))return;
+  const loc=(l.packet&&l.packet.loc)||'Main Safe',nid=uid();
+  const a=settleSplit(l,date,m.i,d.prin,m.disc);
+  const tx=splitTxn('close',date,a,acc,'Renewed into '+no);tx.amount=r2(tx.amount-np);tx.rnp=np;tx.renewTo=nid;
+  l.status='closed';l.closedDate=date;l.renewedTo=nid;addTxn(l,tx);pushMove(l,date,'Renewed into '+no,'Loan renewed');
+  const rates=l.rates||[l.rate,l.rate,l.rate,l.rate],items=(l.items||[]).map(it=>Object.assign({},it,{value:r2(itemValue(it))})),value=r2(items.reduce((x,it)=>x+it.value,0));
+  const nl={id:nid,no,custId:l.custId,date,tenure:l.tenure,rate:rates[0],rates,penalty:l.penalty||0,principal0:np,principal:np,intDue:0,penDue:0,lastCalc:date,maturity:addMonths(date,l.tenure),
+    cycStart:date,segs:[{s:date,p:np}],cycPaid:0,schemeId:l.schemeId||'',items,netWt:l.netWt,value,ltv:l.ltv||s.ltv,gold24:s.gold24,status:'active',renewals:0,txns:[],photos:[...(l.photos||[])],
+    packet:Object.assign({},l.packet||{},{loc}),moves:[{d:date,from:'Renewed from '+l.no,to:loc,note:'Loan renewed',by:curUser?curUser.username:''}],rp:'',renewedFrom:l.id,createdBy:curUser?curUser.username:''};
+  addTxn(nl,{date,type:'issue',amount:np,int:0,pen:0,prin:0,acc,note:'Renewal of '+l.no,rnf:l.id});
+  s.nextNo=n+1;addDoc('loans',nl);save();
+  toast(`${l.no} closed · new loan ${no} opened`);closeModal();refresh();printTicket(nid);
 }
 async function doClose(id){if(!need('loan'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
@@ -2146,10 +2195,10 @@ function buildEntries(){
     for(const t of l.txns){
       const cb=t.acc||SA('cash'),L=[];
       switch(t.type){
-        case'issue':case'topup':L.push(JL(SA('loans'),t.amount),JL(cb,-t.amount));break;
+        case'issue':case'topup':if(!t.rnf)L.push(JL(SA('loans'),t.amount),JL(cb,-t.amount));break;
         case'fee':L.push(JL(cb,t.amount),JL(SA('feeinc'),-t.amount));break;
         case'payment':case'renew':case'close':case'auction':{
-          const ip=r2((t.int||0)+(t.pen||0)),pr=t.prin||0,sur=r2(t.amount-ip-pr);
+          const ip=r2((t.int||0)+(t.pen||0)),pr=r2((t.prin||0)-(t.rnp||0)),sur=r2(t.amount-ip-pr);   // rnp: principal carried into the renewed loan, no cash
           L.push(JL(cb,t.amount));if(pr)L.push(JL(SA('loans'),-pr));if(ip)L.push(JL(SA('intrec'),-ip));if(sur>0.004)L.push(JL(SA('surplus'),-sur));break}
         case'surplus':L.push(JL(SA('surplus'),t.amount),JL(cb,-t.amount));break;
         case'writeoff':{const ip=r2((t.int||0)+(t.pen||0));L.push(JL(SA('loss'),t.amount));if(t.prin)L.push(JL(SA('loans'),-t.prin));if(ip)L.push(JL(SA('intrec'),-ip));break}
@@ -2371,8 +2420,10 @@ async function undoLoanTxn(lid){if(!need('editloan'))return;
   if(boot!=='ready'||unconfirmed){toast('Still connecting to the database.');return}
   if(!await lockGuard(g[0].date,'undo on loan '+l.no))return;
   if(!await ask(`Undo ${g.map(t=>t.type+' of '+money(t.amount)).join(', ')} on ${l.no} dated ${dmy(g[0].date)}? The loan goes back to how it was before.`,'Undo'))return;
-  const types=g.map(t=>t.type);
+  const types=g.map(t=>t.type),rn=g.find(t=>t.renewTo),nl=rn&&getLoan(rn.renewTo);
+  if(nl&&nl.txns.some(x=>x.type!=='issue'&&x.type!=='fee')){toast(`Undo the entries on the renewed loan ${nl.no} first.`);return}
   l.txns.splice(l.txns.length-g.length,g.length);
+  if(rn){if(nl){maps.loans.delete(nl.id);db.loans=[...maps.loans.values()]}delete l.renewedTo;const mv=l.moves||[],i=mv.map(m=>String(m.to)).findIndex(x=>x.startsWith('Renewed into'));if(i>=0){const m=mv.splice(i,1)[0];l.packet=Object.assign({},l.packet||{},{loc:m.from})}}
   const rel=types.includes('close')?'Released to customer':types.includes('auction')?'Sold at auction':'';
   if(rel){const mv=l.moves||[],i=mv.map(m=>m.to).lastIndexOf(rel);if(i>=0){const m=mv.splice(i,1)[0];l.packet=Object.assign({},l.packet||{},{loc:m.from})}}
   rebuildLoan(l,types.includes('auction'));
@@ -2889,7 +2940,7 @@ async function exportExcel(){if(!need('export'))return;
   toast('Preparing the Excel file…');
   let X;try{X=await loadXLSX()}catch(e){toast('Could not load the Excel tool. Check your internet connection and try again.');return}
   const td=today(),wb=X.utils.book_new(),cn=id=>(getCust(id)||{}).name||'';
-  const add=(name,rows)=>{const ws=X.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((_,i)=>({wch:Math.min(40,Math.max(8,...rows.slice(0,300).map(r=>String(r[i]==null?'':r[i]).length+2)))}));X.utils.book_append_sheet(wb,ws,name)};
+  const add=(name,rows)=>{rows=rows.map((r,i)=>i?r.map(v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)?new Date(v+'T00:00:00'):v):r);const ws=X.utils.aoa_to_sheet(rows,{cellDates:true,dateNF:'dd/mm/yy'});ws['!cols']=rows[0].map((_,i)=>({wch:Math.min(40,Math.max(8,...rows.slice(0,300).map(r=>String(r[i]==null?'':r[i]).length+2)))}));X.utils.book_append_sheet(wb,ws,name)};
   add('Customers',[['Customer ID','Name','Phone','ID type','ID number','Address','Created'],...db.customers.map(c=>[c.id,c.name,c.phone,c.idType,c.idNo,c.addr,c.created])]);
   add('Loans',[['Loan no','Customer','Phone','Loan date','Tenure (months)','Maturity','Status','Interest % pm (m1 / m2 / m3-6 / 7+)','Penal % pm','Principal issued','Principal outstanding','Interest due today','Penal due today','Total due today','Net weight g','Pledge value','Packet no','Location','Verification','Repledged with'],
     ...db.loans.map(l=>{const c=getCust(l.custId)||{},q=dues(l,td),p=l.packet||{},rp=l.rp?maps.repledges.get(l.rp):null;return[l.no,c.name,c.phone,l.date,l.tenure,l.maturity,status(l)[1],l.rates?l.rates.join(' / '):l.rate,l.penalty||0,l.principal0,l.principal,q.int,q.pen,q.total,l.netWt,l.value,p.no||'',p.loc||'',live(l)?verLabel(p.ver):'',rp?rp.lender:'']})]);
@@ -2923,7 +2974,7 @@ function setup(){
   const f=(k,l,t)=>`<div><label for="s_${k}">${l}</label><input id="s_${k}" type="${t||'text'}" step="any" value="${esc(s[k])}"></div>`;
   return`<h2>Settings</h2>
   ${folderCard()}${usersCard()}${logoCard()}
-  <div class="card"><h3 style="margin-top:0">Today's gold rate</h3><div class="row">${f('gold24','24K gold rate per gram (₹)','number')}</div><small style="color:var(--mut)">Other karats are calculated automatically (22K = 22/24 of this rate). Update every morning. Loans keep the rate they were pledged at.</small></div>
+  <div class="card"><h3 style="margin-top:0">Today's gold rate</h3><div class="row"><div><label for="s_gold22">22K rate per gram (₹)</label><input id="s_gold22" type="number" step="0.01" value="${k22of(s.gold24)}" oninput="$('#s_gold24').value=(this.value*24/22)||''"></div>${f('gold24','24K gold rate per gram (₹)','number')}<div><label for="s_autoRate">Update automatically</label><select id="s_autoRate"><option value="1">Yes, from AKGSMA (akgsma.com)</option><option value="0" ${s.autoRate===false?'selected':''}>No, I type it</option></select></div></div><small style="color:var(--mut)">${(s.rateSrc||{}).date?`Last rate: 22K ₹${fmt((s.rateSrc||{}).k22||k22of(s.gold24))} for ${dmy(s.rateSrc.date)} (${s.rateSrc.src==='AKGSMA'?'AKGSMA':'typed by '+esc(s.rateSrc.by||'admin')}). `:''}A rate you type here is used for the rest of the day; the next day's AKGSMA rate replaces it.</small><br><small style="color:var(--mut)">Other karats are calculated automatically (22K = 22/24 of this rate). Update every morning. Loans keep the rate they were pledged at.</small></div>
   <div class="card"><h3 style="margin-top:0">Standard loan policy</h3><div class="row">${f('rate','Month 1 interest % per month','number')}${f('rate2','Month 2 % (blank = same as before)','number')}${f('rate3','Months 3–6 %','number')}${f('rate4','After 6 months %','number')}${f('penalty','Extra penal % per month after maturity','number')}${f('ltv','Maximum LTV %','number')}${f('tenure','Default tenure (months)','number')}${f('auctionDays','Auction eligible after (days past maturity)','number')}<div><label for="s_intMode">Interest is charged by</label><select id="s_intMode"><option value="week" ${(s.intMode||'week')==='week'?'selected':''}>Full weeks (every started week; 4 weeks = 1 month)</option><option value="day" ${s.intMode==='day'?'selected':''}>Exact days (30 days = 1 month)</option></select></div>${''}${f('feeDefault','Default processing fee (₹)','number')}</div></div>
   ${schemesHTML()}<div class="card"><h3 style="margin-top:0">Storage locations</h3><label for="s_locations">One location per line (safe, locker, branch)</label><textarea id="s_locations" rows="4">${esc(s.locations)}</textarea></div>
   <div class="card"><h3 style="margin-top:0">Company &amp; numbering</h3><div class="row">${f('company','Company name')}${f('phone','Phone')}${f('licence','Licence / registration no')}${f('prefix','Loan number prefix')}${f('nextNo','Next loan number','number')}${f('autoLogout','Log out after minutes without use (0 = never)','number')}<div style="grid-column:1/-1"><label for="s_address">Address</label><input id="s_address" value="${esc(s.address)}"></div></div></div>
@@ -2939,10 +2990,11 @@ function setup(){
   <div class="card"><h3 style="margin-top:0">Using on other computers</h3><p style="color:var(--mut);margin:0">Several computers can use the same data at the same time. On each one, open this app file in Chrome or Edge and choose the shared folder <b>OneDrive › ${esc(SHARED.name)}</b> (the app shows staff the steps). Each computer takes in the others' changes every few seconds and combines its own changes with theirs when it saves. If two computers change the same loan, or give out the same loan number, at the same moment, the app sorts it out and shows a notice at the top of the screen.</p></div>`;
 }
 function saveSettings(){if(!need('admin'))return;
-  const s=db.settings,num=['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','feeDefault','nextNo','autoLogout'];
+  const g0=db.settings.gold24;const s=db.settings,num=['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','feeDefault','nextNo','autoLogout'];
   ['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','feeDefault','company','phone','licence','prefix','nextNo','autoLogout','address','locations'].forEach(k=>{
     let v=$('#s_'+k).value;if(num.includes(k)){v=parseFloat(v);if(!(v>=0))v=DEF[k]}s[k]=v});
-  s.intMode=$('#s_intMode').value==='day'?'day':'week';
+  s.intMode=$('#s_intMode').value==='day'?'day':'week';s.autoRate=$('#s_autoRate').value!=='0';
+  if(s.gold24!==g0)s.rateSrc={date:today(),k22:k22of(s.gold24),manual:true,by:curUser?curUser.username:'',at:new Date().toISOString()};
   if(s.ltv>100)s.ltv=100;s.tenure=Math.max(1,Math.round(s.tenure));s.nextNo=Math.max(1,Math.round(s.nextNo));
   save();toast('Settings saved');route();
 }
