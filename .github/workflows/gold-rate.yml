@@ -1,0 +1,59 @@
+# Reads today's gold rate from akgsma.com and saves it as gold-rate.json for the AASHREYA FINANCE app.
+name: AKGSMA gold rate
+on:
+  schedule:
+    # every 30 minutes from 9:00 AM to 7:30 PM India time (03:30-14:00 UTC)
+    - cron: '0,30 4-13 * * *'
+    - cron: '30 3 * * *'
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: gold-rate
+jobs:
+  rate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the rate
+        run: |
+          cat > /tmp/akgsma_rate.py <<'PYEOF'
+          # Reads today's rate from akgsma.com and writes gold-rate.json next to the app (run by GitHub Actions).
+          import json, re, sys, html, datetime, urllib.request
+          URL = 'https://www.akgsma.com/'
+          def parse(page):
+              t = html.unescape(re.sub(r'<[^>]+>', ' ', page))
+              t = re.sub(r'\(\s*1\s*gm\s*\)', ' ', t, flags=re.I)
+              t = re.sub(r'\s+', ' ', t)
+              m = re.search(r"Today.{0,2}s\s*Rate\s*\(\s*(\d{1,2})\s*[/\-.]\s*(\d{1,2})\s*[/\-.]\s*(\d{4})\s*\)", t, re.I)
+              if not m: raise ValueError('date not found')
+              d = datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
+              def num(label):
+                  x = re.search(label + r'\D{0,25}?([0-9][0-9,]*(?:\.\d+)?)', t, re.I)
+                  return float(x.group(1).replace(',', '')) if x else None
+              k22 = num(r'22\s*K\s*916'); k18 = num(r'18\s*K\s*750'); ag = num(r'(?<!925 Hall Marked )Silver')
+              if not k22 or not (3000 < k22 < 100000): raise ValueError('22K rate not found or out of range: %r' % k22)
+              return {'date': d, 'k22': k22, 'k18': k18, 'silver': ag, 'source': 'akgsma.com'}
+          if __name__ == '__main__':
+              if len(sys.argv) > 1 and sys.argv[1] == '--file':
+                  page = open(sys.argv[2], encoding='utf-8', errors='replace').read()
+              else:
+                  req = urllib.request.Request(URL, headers={'User-Agent': 'Mozilla/5.0 (AASHREYA FINANCE gold loan app; daily rate)'})
+                  page = urllib.request.urlopen(req, timeout=60).read().decode('utf-8', 'replace')
+              r = parse(page)
+              r['fetched'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
+              try: old = json.load(open('gold-rate.json'))
+              except Exception: old = {}
+              if {k: old.get(k) for k in ('date', 'k22', 'k18', 'silver')} == {k: r[k] for k in ('date', 'k22', 'k18', 'silver')}:
+                  print('unchanged', r); sys.exit(0)
+              json.dump(r, open('gold-rate.json', 'w'), indent=1); print('updated', r)
+          PYEOF
+          python3 /tmp/akgsma_rate.py
+      - name: Save it next to the app
+        run: |
+          if [ -n "$(git status --porcelain gold-rate.json)" ]; then
+            git config user.name "gold-rate-bot"
+            git config user.email "gold-rate-bot@users.noreply.github.com"
+            git add gold-rate.json
+            git commit -m "Gold rate $(date -u +%Y-%m-%dT%H:%MZ)"
+            git push
+          fi
