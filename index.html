@@ -54,6 +54,7 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 .err{color:var(--red);font-size:13px;margin-top:6px}
 .tot{background:var(--gold-l);border-radius:8px;padding:10px 12px;margin-top:10px}
 .tot div{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+#modalBox{position:relative}#modalBox .mx{position:sticky;top:0;float:right;margin:-4px -4px 6px 10px;padding:4px 11px;background:var(--card,#fff);color:var(--mut);border:1px solid var(--line,#ddd);border-radius:8px;font-size:15px;line-height:1.4;z-index:3;box-shadow:none}
 #modal,#cmodal,#camModal{position:fixed;inset:0;background:var(--overlay);display:none;align-items:flex-start;justify-content:center;overflow:auto;z-index:50;padding:16px}
 #cmodal{z-index:60;align-items:center}#camModal{z-index:70;align-items:center}
 .lab{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
@@ -84,8 +85,8 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 
 <script>
 /* ============ DATA (shared database) ============ */
-const DEF={company:'AASHREYA FINANCE',address:'',phone:'',licence:'',rate:1.5,penalty:1,ltv:75,tenure:12,auctionDays:30,gold24:0,prefix:'GL',nextNo:1,openingCash:0,feeDefault:0,lastBackup:'',logo:'',autoLogout:30,rate2:'',rate3:'',rate4:'',locations:'Main Safe\nLocker 1',lastVerified:''};
-const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts','parties','prepaids'];
+const DEF={intMode:'week',company:'AASHREYA FINANCE',address:'',phone:'',licence:'',rate:1.5,penalty:1,ltv:75,tenure:12,auctionDays:30,gold24:0,prefix:'GL',nextNo:1,openingCash:0,feeDefault:0,lastBackup:'',logo:'',autoLogout:30,rate2:'',rate3:'',rate4:'',locations:'Main Safe\nLocker 1',lastVerified:''};
+const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts','parties','prepaids','recon','locks'];
 let db={settings:Object.assign({},DEF)};COLS.forEach(c=>db[c]=[]);
 const maps={};COLS.forEach(c=>maps[c]=new Map());
 const synced={},pend={},chain={};           // synced: last JSON known to be in the store; pend: unfinished writes per doc
@@ -118,10 +119,10 @@ const live=l=>l.status==='active'||l.status==='auction';
 const blob=id=>(id&&photoURLs.get(id))||'';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3600)}
-function openModal(h){$('#modalBox').innerHTML=h;$('#modal').style.display='flex'}
+function openModal(h){$('#modalBox').innerHTML='<button class="mx" onclick="closeModal()" aria-label="Close window" title="Close">✕</button>'+h;$('#modal').style.display='flex'}
 function closeModal(){$('#modal').style.display='none'}
 const modalOpen=()=>$('#modal').style.display==='flex';
-$('#modal').addEventListener('mousedown',e=>{if(e.target.id==='modal')closeModal()});
+
 // The viewer never shows confirm(); this is the in-page replacement.
 function ask(msg,ok){return new Promise(res=>{const m=$('#cmodal');m.innerHTML=`<div class="box small"><p style="margin-top:0;white-space:pre-line">${esc(msg)}</p><div class="tools"><button id="cOk">${esc(ok||'Confirm')}</button><button class="sec" id="cNo">Cancel</button></div></div>`;m.style.display='flex';const done=v=>{m.style.display='none';m.innerHTML='';res(v)};$('#cOk').onclick=()=>done(true);$('#cNo').onclick=()=>done(false);$('#cOk').focus()})}
 async function download(name,data){
@@ -292,7 +293,7 @@ async function openFolder(h){
   clearInterval(watchT);watchT=setInterval(checkExternal,WEB?8000:5000);
 }
 async function addDefaultLogo(){try{const b=await (await fetch(DEFAULT_LOGO)).blob();db.settings.logo=(await localAssets.upload(b,{type:'image/png'})).id}catch(e){}}
-function save(){if(boot!=='ready')return;dirty=true;gen++;clearTimeout(saveT);saveT=setTimeout(writeData,300);updSaveState()}
+function save(){if(boot!=='ready')return;try{resnap()}catch(e){}dirty=true;gen++;clearTimeout(saveT);saveT=setTimeout(writeData,300);updSaveState()}
 async function dailyBackup(cur){
   const td=today();if(lastBackupDay===td||!cur.size)return;
   const bh=await dirH.getDirectoryHandle('backups',{create:true}),name='gold-loan-data-'+td+'.json';
@@ -346,7 +347,7 @@ function printNow(){
 /* ============ USER LOGINS ============ */
 // Passwords are never stored: only a salted PBKDF2-SHA256 hash (150,000 rounds) of each one, inside the data file.
 const ROLES={admin:'Administrator',staff:'Staff',viewer:'View only'};
-const ROLE_HELP={admin:'Everything, including settings, users, accounts, vouchers, repledge, auctions and undo.',staff:'Daily work: new loans, payments, renewals, top-ups, closing loans, customers, photos and the stock book. Can view reports and export.',viewer:'Can look at loans, customers and reports and export them. Cannot change anything.'};
+const ROLE_HELP={admin:'Everything, including settings and users.',staff:'Starts with daily work (loans, payments, customers, photos, stock book), reports, cash and bank statements and export. Tick or untick anything when you add or edit the login.',viewer:'Starts with viewing only (all pages, reports, statements) and export. Tick more if needed.'};
 const STAFF_CAN=new Set(['loan','customer','photo','stock','export']);
 let curUser=null,failCount=0,lockUntil=0,lastAct=Date.now();
 const b64e=u=>{let s='';u.forEach(c=>s+=String.fromCharCode(c));return btoa(s)},b64d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -359,7 +360,7 @@ async function makeSecret(pass){const salt=newSalt();return{salt,iter:150000,has
 async function checkSecret(pass,s){if(!s||!s.salt)return false;const h=await pwHash(pass,s.salt,s.iter);let d=h.length^s.hash.length;for(let i=0;i<Math.min(h.length,s.hash.length);i++)d|=h.charCodeAt(i)^s.hash.charCodeAt(i);return d===0}
 function recoveryCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=crypto.getRandomValues(new Uint8Array(16));let s='';r.forEach((v,i)=>{s+=A[v%A.length];if(i%4===3&&i<15)s+='-'});return s}
 const normCode=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-function can(a){if(!curUser)return false;if(curUser.role==='admin')return true;if(curUser.role==='staff')return STAFF_CAN.has(a);return a==='export'}
+
 function need(a){if(can(a))return true;toast(curUser?`Your login (${ROLES[curUser.role]}) cannot do this. Ask an administrator.`:'Please log in first.');return false}
 const userByName=n=>db.users.find(u=>String(u.username).toLowerCase()===String(n||'').trim().toLowerCase());
 const activeAdmins=()=>db.users.filter(u=>u.role==='admin'&&u.active!==false);
@@ -380,7 +381,7 @@ function logout(msg){closeModal();try{closeCam()}catch(e){}setSession(null);rout
 ['pointerdown','keydown','wheel'].forEach(ev=>document.addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
 function idleCheck(){const m=+db.settings.autoLogout||0;if(curUser&&m>0&&Date.now()-lastAct>m*60000&&!saving)logout('Logged out after '+m+' minutes without use.')}
 setInterval(idleCheck,30000);
-const navOK=k=>k==='setup'?can('admin'):k==='newloan'?can('loan'):true;
+const navOK=k=>k==='setup'?can('admin'):k==='newloan'?can('loan'):k==='overdue'?can('v_overdue'):k==='stock'?can('v_stock'):k==='repledge'?can('v_repledge'):k==='reports'?can('v_reports'):k==='accounts'?(can('v_accounts')||can('accounts')||can('ledger')||can('recon')):true;
 function loginHTML(){
   const logo=blob(db.settings.logo)||DEFAULT_LOGO,box=`style="max-width:420px;margin:24px auto"`;
   const head=`<img src="${logo}" alt="" style="width:84px;height:84px;object-fit:contain;display:block;margin:0 auto 8px"><h2 style="text-align:center;margin-bottom:4px">${esc(db.settings.company||'Gold Loan Manager')}</h2>`;
@@ -454,7 +455,7 @@ function usersCard(){
   if(!can('admin'))return'';
   const rows=db.users.slice().sort((a,b)=>String(a.username).localeCompare(b.username));
   return`<div class="card"><h3 style="margin-top:0">Users and logins</h3>
-  <div class="tw"><table><thead><tr><th>Login ID</th><th>Name</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr></thead><tbody>${rows.map(u=>`<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${ROLES[u.role]||esc(u.role)}</td><td>${u.active===false?'<span class="b closed">Disabled</span>':'<span class="b active">Active</span>'}</td><td>${u.lastLogin?esc(new Date(u.lastLogin).toLocaleString('en-IN')):'—'}</td>
+  <div class="tw"><table><thead><tr><th>Login ID</th><th>Name</th><th>Role</th><th>Status</th><th>Last login</th><th></th></tr></thead><tbody>${rows.map(u=>`<tr><td><b>${esc(u.username)}</b></td><td>${esc(u.name)}</td><td>${ROLES[u.role]||esc(u.role)}<br><small style="color:var(--mut)">${esc(permSummary(u))}</small></td><td>${u.active===false?'<span class="b closed">Disabled</span>':'<span class="b active">Active</span>'}</td><td>${u.lastLogin?esc(new Date(u.lastLogin).toLocaleString('en-IN')):'—'}</td>
    <td><button class="sec sm" onclick="editUser('${esc(u.id)}')">Edit</button> <button class="sec sm" onclick="resetUserPw('${esc(u.id)}')">Reset password</button></td></tr>`).join('')}</tbody></table></div>
   <div class="tools"><button onclick="editUser()">+ Add user</button><button class="sec" onclick="newRecovery()">New recovery code</button></div>
   <small style="color:var(--mut)">${Object.keys(ROLES).map(r=>`<b>${ROLES[r]}:</b> ${ROLE_HELP[r]}`).join('<br>')}</small></div>`;
@@ -463,10 +464,11 @@ function editUser(id){
   if(!need('admin'))return;const u=id?maps.users.get(id):{username:'',name:'',role:'staff',active:true};
   openModal(`<h2>${id?'Edit user':'Add user'}</h2><div class="row">
   <div><label for="euUser">Login ID</label><input id="euUser" value="${esc(u.username)}" ${id?'disabled':''}></div><div><label for="euName">Full name</label><input id="euName" value="${esc(u.name)}"></div>
-  <div><label for="euRole">Role</label><select id="euRole">${Object.keys(ROLES).map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${ROLES[r]}</option>`).join('')}</select></div>
+  <div><label for="euRole">Role</label><select id="euRole" onchange="rolePreset(this.value)">${Object.keys(ROLES).map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${ROLES[r]}</option>`).join('')}</select></div>
   <div><label for="euAct">Status</label><select id="euAct"><option value="1">Active</option><option value="0" ${u.active===false?'selected':''}>Disabled</option></select></div>
   ${id?'':'<div><label for="euPass">Temporary password (6+ characters)</label><input id="euPass" type="text" autocomplete="off"></div>'}</div>
   ${id?'':'<small style="color:var(--mut)">Give the person their login ID and temporary password. They must choose their own password the first time they log in.</small>'}
+  ${permBoxes(u)}
   <div id="euErr" class="err"></div><div class="tools"><button onclick="saveUser('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
 async function saveUser(id){
@@ -476,13 +478,13 @@ async function saveUser(id){
   if(id){
     const u=maps.users.get(id);
     if(u.role==='admin'&&(role!=='admin'||!active)&&activeAdmins().filter(a=>a.id!==id).length===0)return e('Keep at least one active administrator.');
-    Object.assign(u,{name,role,active});if(curUser&&curUser.id===id)setSession(u);
+    Object.assign(u,{name,role,active});if(role==='admin')delete u.perms;else u.perms=readPerms();if(curUser&&curUser.id===id)setSession(u);
   }else{
     const un=$('#euUser').value.trim(),p=$('#euPass').value;
     if(!/^[A-Za-z0-9._@-]{3,32}$/.test(un))return e('Login ID: 3 to 32 letters, numbers or . _ @ -');
     if(userByName(un))return e('That login ID is already used.');
     if(p.length<6)return e('The temporary password needs at least 6 characters.');
-    addDoc('users',{id:uid(),username:un,name,role,active,created:new Date().toISOString(),createdBy:curUser.username,mustChange:true,pw:await makeSecret(p)});
+    const nu={id:uid(),username:un,name,role,active,created:new Date().toISOString(),createdBy:curUser.username,mustChange:true,pw:await makeSecret(p)};if(role!=='admin')nu.perms=readPerms();addDoc('users',nu);
   }
   save();closeModal();toast('User saved');route();
 }
@@ -1010,7 +1012,7 @@ function resplitLoan(l){
 }
 function firstLater(l){const d=l.txns.filter(t=>t.type!=='issue'&&t.type!=='fee').map(t=>t.date).sort()[0];return d||''}
 function loanLocked(l){return l.txns.some(t=>t.type!=='issue'&&t.type!=='fee')}
-function editLoan(id){if(!need('admin'))return;
+function editLoan(id){if(!need('editloan'))return;
   const l=getLoan(id);if(!l)return;const lock=loanLocked(l),fee=l.txns.find(t=>t.type==='fee'),r=l.rates||[l.rate,l.rate,l.rate,l.rate];
   elId=l.id;elItems=l.items.map(i=>({desc:i.desc,karat:i.karat,gross:i.gross,net:i.net}));
   const custs=db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}" ${c.id===l.custId?'selected':''}>${esc(c.name)} — ${esc(c.phone||'')}</option>`).join('');
@@ -1051,7 +1053,7 @@ function elCalc(){
   let v=0;elItems.forEach((it,i)=>{const x=elValue(l,it);v+=x;const e=$('#elv'+i);if(e)e.textContent=fmt(x)});
   $('#elVal').textContent=money(v);$('#elMax').textContent=money(v*(l.ltv||db.settings.ltv)/100);
 }
-async function saveLoanEdit(id){if(!need('admin'))return;
+async function saveLoanEdit(id){if(!need('editloan'))return;
   const l=getLoan(id);if(!l)return;const E=m=>{const e=$('#elErr');e.textContent=m;toast(m);try{e.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}return false};
   if(boot!=='ready'){return E('Still connecting. Wait a moment and try again.')}
   const lock=loanLocked(l),s=db.settings,ch=[];
@@ -1090,6 +1092,8 @@ async function saveLoanEdit(id){if(!need('admin'))return;
   if(fee!==(feeT?feeT.amount:0))ch.push(`Fee ${money(feeT?feeT.amount:0)} → ${money(fee)}`);
   if(!ch.length){viewLoan(l.id);toast('Nothing was changed');return}
   if(!why)return E('Please enter the reason for the change.');
+  const acctChange=amt!==l.principal0||date!==l.date||ten!==l.tenure||JSON.stringify(rates)!==JSON.stringify(l.rates)||pen!==(l.penalty||0)||fee!==(feeT?feeT.amount:0);
+  if(acctChange&&!await lockGuard(date<l.date?date:l.date,'edit of loan '+l.no))return;
   // apply
   const oldNo=l.no;l.no=no;l.custId=cust;l.packet=Object.assign({},l.packet||{},{no:pkt||('PK'+String(no).replace(/\D/g,'').padStart(5,'0'))});
   l.items=items.map(it=>Object.assign(it,{value:r2(elValue(l,it))}));l.netWt=netWt;l.value=value;
@@ -1122,7 +1126,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='13-12-2026 23:43';
+const APP_BUILD='14-12-2026 19:02';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1172,7 +1176,7 @@ function partiesHTML(){
   ${L.length?`<tfoot><tr><td><b>Total</b></td><td class="n">${fmt(tot.open)}</td><td class="n">${fmt(tot.bills)}</td><td class="n">${fmt(tot.paid)}</td><td class="n"><b>${fmt(tot.bal)}</b></td><td></td></tr></tfoot>`:''}</table></div>
   ${!q&&L.length?(Math.abs(tot.bal-apBal)>0.5?`<div class="warn">The parties' total (${money(tot.bal)}) differs from the Accounts Payable account (${money(apBal)}). Some journal lines on Accounts Payable have no party. Open them in Vouchers and choose the party.</div>`:`<small style="color:var(--mut)">The total agrees with Accounts Payable in the chart of accounts (${money(apBal)}).</small>`):''}`;
 }
-function editParty(id){if(!need('admin'))return;
+function editParty(id){if(!need('accounts'))return;
   const p=id?maps.parties.get(id):{name:'',phone:'',addr:'',gstin:'',open:0,note:'',active:true};if(!p)return;
   openModal(`<h2>${id?'Edit':'Add'} party</h2><div class="row">
   <div><label for="ptName">Party name *</label><input id="ptName" value="${esc(p.name)}"></div><div><label for="ptPhone">Phone</label><input id="ptPhone" value="${esc(p.phone||'')}"></div>
@@ -1184,16 +1188,17 @@ function editParty(id){if(!need('admin'))return;
   <small style="color:var(--mut)">Opening balance: what you already owed this party before you started using this software (enter a minus amount if they owe you an advance).</small>
   <div id="ptErr" class="err"></div><div class="tools"><button onclick="saveParty('${id?esc(id):''}')">Save</button>${id&&!partyLines(id).length?`<button class="red" onclick="delParty('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-function saveParty(id){if(!need('admin'))return;
+async function saveParty(id){if(!need('accounts'))return;
   const e=m=>{$('#ptErr').textContent=m};if(boot!=='ready')return e('Still connecting. Try again in a moment.');
   const name=$('#ptName').value.trim();if(!name)return e('Enter the party name.');
   if(db.parties.some(p=>p.id!==id&&String(p.name).trim().toLowerCase()===name.toLowerCase()))return e('A party named "'+name+'" already exists.');
   const o={name,phone:$('#ptPhone').value.trim(),gstin:$('#ptGst').value.trim(),addr:$('#ptAddr').value.trim(),open:r2(parseFloat($('#ptOpen').value)||0),note:$('#ptNote').value.trim(),active:$('#ptAct').value==='1'};
+  {const p0=id&&maps.parties.get(id);if((p0?+p0.open||0:0)!==o.open&&!await lockGuard('0000-01-01','opening balance of '+name))return}
   seedChart();ensureAP();
   if(id){const p=maps.parties.get(id);if(!p)return e('Party not found.');Object.assign(p,o)}else addDoc('parties',Object.assign({id:uid(),created:today(),by:curUser?curUser.username:''},o));
   syncAPOpen();save();closeModal();toast('Party saved');refresh();
 }
-async function delParty(id){if(!need('admin'))return;if(partyLines(id).length)return;
+async function delParty(id){if(!need('accounts'))return;if(partyLines(id).length)return;
   if(!await ask('Delete this party? It has no bills or payments.','Delete'))return;
   maps.parties.delete(id);db.parties=[...maps.parties.values()];syncAPOpen();save();closeModal();refresh();
 }
@@ -1211,7 +1216,7 @@ function quickParty(){ // add a party without leaving the voucher
   box.insertAdjacentHTML('beforeend',`<div id="qpBox" class="row" style="margin-top:6px"><div><input id="qpName" placeholder="New party name"></div><div><button class="sm" onclick="saveQuickParty()">Add</button></div></div>`);
   $('#qpName').focus();
 }
-function saveQuickParty(){if(!need('admin'))return;
+function saveQuickParty(){if(!need('accounts'))return;
   const name=($('#qpName').value||'').trim();if(!name){toast('Enter the party name');return}
   let p=db.parties.find(x=>String(x.name).trim().toLowerCase()===name.toLowerCase());
   if(!p){seedChart();ensureAP();p={id:uid(),name,phone:'',addr:'',gstin:'',open:0,note:'',active:true,created:today(),by:curUser?curUser.username:''};addDoc('parties',p);save()}
@@ -1232,7 +1237,7 @@ function ppEntries(){
   const E=[];
   for(const q of db.prepaids){
     const src=q.src||SA('cash'),srcL={a:src,dr:0,cr:r2(+q.amount||0)};if(src===AP&&q.p)srcL.p=q.p;
-    E.push({date:q.paid,ref:'PP',narr:'Prepaid: '+q.name+(src===AP&&q.p?' — '+partyName(q.p):''),lines:[{a:PP,dr:r2(+q.amount||0),cr:0},srcL],ppid:q.id});
+    E.push({k:'pp:'+q.id,date:q.paid,ref:'PP',narr:'Prepaid: '+q.name+(src===AP&&q.p?' — '+partyName(q.p):''),lines:[{a:PP,dr:r2(+q.amount||0),cr:0},srcL],ppid:q.id});
     ppSchedule(q).forEach((x,k,arr)=>E.push({date:x.date,ref:'PP',narr:`${q.name}: month ${k+1} of ${arr.length} charged to expense`,lines:[{a:q.exp,dr:x.amt,cr:0},{a:PP,dr:0,cr:x.amt}],ppid:q.id}));
   }
   return E;
@@ -1250,7 +1255,7 @@ function prepaidHTML(){
   ${L.length?`<tfoot><tr><td colspan="2"><b>Total</b></td><td class="n">${fmt(tA)}</td><td></td><td class="n">${fmt(tD)}</td><td class="n"><b>${fmt(tL)}</b></td><td colspan="2"></td></tr></tfoot>`:''}</table></div>
   ${L.length?(Math.abs(bal-tL)>0.5?`<div class="warn">Prepaid Expenses in the chart (${money(bal)}) differs from this list (${money(tL)}) because of vouchers posted to that account by hand.</div>`:`<small style="color:var(--mut)">Agrees with Prepaid Expenses in the chart of accounts (${money(bal)}).</small>`):''}`;
 }
-function editPrepaid(id){if(!need('admin'))return;
+function editPrepaid(id){if(!need('accounts'))return;
   const q=id?maps.prepaids.get(id):{name:'',exp:SA('rent'),amount:'',paid:today(),start:today(),months:12,src:state.acc||SA('cash'),p:'',note:''};if(!q)return;
   const srcOpts=cbOptions(q.src)+`<option value="${AP}" ${q.src===AP?'selected':''}>On credit — Accounts Payable (party)</option>`;
   openModal(`<h2>${id?'Edit':'Add'} prepaid expense</h2><div class="row">
@@ -1269,20 +1274,165 @@ function editPrepaid(id){if(!need('admin'))return;
   ppCalc();
 }
 function ppCalc(){const a=parseFloat(($('#ppAmt')||{}).value)||0,n=Math.max(1,parseInt(($('#ppMon')||{}).value)||1),e=$('#ppEach');if(e)e.textContent=money(Math.floor(a/n*100)/100)}
-function savePrepaid(id){if(!need('admin'))return;
+async function savePrepaid(id){if(!need('accounts'))return;
   const e=m=>{$('#ppErr').textContent=m};if(boot!=='ready')return e('Still connecting. Try again in a moment.');
   const o={name:$('#ppName').value.trim(),exp:$('#ppExp').value,amount:r2(parseFloat($('#ppAmt').value)||0),paid:$('#ppPaid').value,src:$('#ppSrc').value,p:'',start:$('#ppStart').value,months:parseInt($('#ppMon').value)||0,note:$('#ppNote').value.trim()};
   if(!o.name)return e('Enter a description.');if(!o.exp)return e('Choose the expense account.');if(!(o.amount>0))return e('Enter the amount paid.');
   if(!o.paid||!o.start)return e('Enter the dates.');if(!(o.months>=1&&o.months<=120))return e('Number of months must be 1 to 120.');
   if(o.src===AP){o.p=$('#vParty').value;if(!o.p)return e('Choose the party you owe.')}
+  {const q0=id&&maps.prepaids.get(id),ds=[o.paid,o.start,...(q0?[q0.paid,q0.start]:[])].sort();if(!await lockGuard(ds[0],'prepaid expense'))return}
   seedChart();ensureAP();
   if(id){const q=maps.prepaids.get(id);if(!q)return e('Not found.');Object.assign(q,o,{editedBy:curUser?curUser.username:''})}else addDoc('prepaids',Object.assign({id:uid(),by:curUser?curUser.username:''},o));
   if(o.src!==AP)state.acc=o.src;save();closeModal();toast('Prepaid expense saved');refresh();
 }
-async function delPrepaid(id){if(!need('admin'))return;if(!await ask('Delete this prepaid expense and all of its monthly entries?','Delete'))return;maps.prepaids.delete(id);db.prepaids=[...maps.prepaids.values()];save();closeModal();refresh()}
+async function delPrepaid(id){if(!need('accounts'))return;{const q=maps.prepaids.get(id);if(q&&!await lockGuard([q.paid,q.start].sort()[0],'delete prepaid expense'))return}if(!await ask('Delete this prepaid expense and all of its monthly entries?','Delete'))return;maps.prepaids.delete(id);db.prepaids=[...maps.prepaids.values()];save();closeModal();refresh()}
 function ppView(id){const q=maps.prepaids.get(id);if(!q)return;const td=today();
   showDoc(`${head()}<h3>PREPAID EXPENSE SCHEDULE</h3><p><b>${esc(q.name)}</b><br>Paid ${money(q.amount)} on ${dmy(q.paid)} from ${esc(q.src===AP?'Accounts Payable — '+partyName(q.p):accName(q.src))} · charged to ${esc(accName(q.exp))}</p>
   <table style="width:100%;border-collapse:collapse"><tr><th>Month</th><th>Date</th><th>Charged to expense</th><th>Still prepaid after</th><th>Status</th></tr>${(()=>{let left=+q.amount||0;return ppSchedule(q).map((x,k)=>{left=r2(left-x.amt);return`<tr><td>${k+1}</td><td>${dmy(x.date)}</td><td style="text-align:right">${fmt(x.amt)}</td><td style="text-align:right">${fmt(left)}</td><td>${x.date<=td?'Posted':'Due'}</td></tr>`}).join('')})()}</table>`,'prepaid-'+String(q.name).replace(/[^A-Za-z0-9]+/g,'-')+'.html');
+}
+/* ============ ACCESS CONTROL: what each login may see and do ============ */
+// Administrators can do everything. For every other login the administrator ticks what it may do; the role only
+// gives the starting set of ticks.
+const PERMS=[
+ ['Daily work',[['loan','Issue new loans, take payments, renew, top-up and close loans'],['customer','Add and edit customers'],['photo','Add and replace photos'],['stock','Stock book: move packets, physical verification']]],
+ ['Corrections',[['editloan','Edit issued loans, change or undo loan entries'],['auction','Mark for auction and record auction sales']]],
+ ['Pages they can open',[['v_overdue','Overdue & Auction page'],['v_stock','Stock Book page'],['v_repledge','Repledge page'],['v_reports','Reports (all reports, including profit and balance sheet)'],['v_accounts','Accounts: chart of accounts, vouchers, parties, prepaid (view)']]],
+ ['Accounts',[['ledger','Cash and bank ledger statements'],['accounts','Enter and edit vouchers, accounts, parties and prepaid expenses'],['recon','Bank reconciliation'],['repledge','Repledge: new repledges, repayments, release']]],
+ ['Other',[['export','Export to Excel and download backups']]]];
+const PRESET={staff:['loan','customer','photo','stock','v_overdue','v_stock','v_repledge','v_reports','ledger','export'],viewer:['v_overdue','v_stock','v_repledge','v_reports','v_accounts','ledger','export']};
+function userPerms(u){return u&&Array.isArray(u.perms)?u.perms:(PRESET[u&&u.role]||[])}
+function can(a){if(!curUser)return false;const u=maps.users.get(curUser.id)||curUser;if(u.role==='admin')return true;if(a==='admin')return false;return userPerms(u).includes(a)}
+function permBoxes(u){
+  const have=new Set(userPerms(u));
+  return`<div id="euPerms" style="${u.role==='admin'?'display:none':''}"><h3>What this login can do</h3>${PERMS.map(([g,L])=>`<div style="margin:6px 0 10px"><b style="font-size:13px;color:var(--mut)">${g}</b>${L.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0"><input type="checkbox" data-perm="${k}" ${have.has(k)?'checked':''} style="width:auto;margin-top:3px"> <span>${t}</span></label>`).join('')}</div>`).join('')}
+  <small style="color:var(--mut)">Dashboard, Loans and Customers can always be viewed. Settings and user management are for administrators only.</small></div>`;
+}
+function rolePreset(r){const box=$('#euPerms');if(!box)return;box.style.display=r==='admin'?'none':'';const s=new Set(PRESET[r]||[]);box.querySelectorAll('[data-perm]').forEach(c=>{c.checked=s.has(c.dataset.perm)})}
+function readPerms(){return[...document.querySelectorAll('#euPerms [data-perm]')].filter(c=>c.checked).map(c=>c.dataset.perm)}
+function permSummary(u){if(u.role==='admin')return'Everything';const p=userPerms(u);return p.length?PERMS.flatMap(g=>g[1]).filter(x=>p.includes(x[0])).length+' permissions':'View only'}
+/* ============ CASH & BANK STATEMENTS, BANK RECONCILIATION ============ */
+function entriesFor(acc,F,T){ // entries touching one ledger between F and T (inclusive), with this ledger's debit / credit
+  const out=[];
+  for(const e of buildEntries()){if(e.date<F||e.date>T)continue;let dr=0,cr=0;for(const x of e.lines)if(x.a===acc){dr+=x.dr||0;cr+=x.cr||0}if(dr||cr)out.push({date:e.date,ref:e.ref,narr:e.narr,k:e.k||'',dr:r2(dr),cr:r2(cr)})}
+  return out;
+}
+const dayBefore=d=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()-1);return x.toISOString().slice(0,10)};
+function cbStatementHTML(){
+  const L=cbAccts();if(!L.length)return'<p>No cash or bank ledgers yet.</p>';
+  const acc=L.some(a=>a.id===state.stAcc)?state.stAcc:L[0].id,T=state.stTo||today(),F=state.stFrom||T.slice(0,8)+'01';
+  const open=r2(balances(dayBefore(F)).get(acc)||0),E=entriesFor(acc,F,T);let b=open,ti=0,to=0;
+  const rows=E.map(x=>{b=r2(b+x.dr-x.cr);ti+=x.dr;to+=x.cr;return`<tr><td>${dmy(x.date)}</td><td>${esc(x.ref)}</td><td style="white-space:normal;min-width:180px">${esc(x.narr)}</td><td class="n">${x.dr?fmt(x.dr):''}</td><td class="n">${x.cr?fmt(x.cr):''}</td><td class="n">${fmt(b)}</td></tr>`}).join('');
+  state.stRows={acc,F,T,open,E,close:b,ti:r2(ti),to:r2(to)};
+  return`<div class="row"><div><label for="stAcc">Ledger</label><select id="stAcc" onchange="state.stAcc=this.value;refresh()">${L.map(a=>`<option value="${esc(a.id)}" ${a.id===acc?'selected':''}>${a.kind==='cash'?'Cash':'Bank'} — ${esc(a.name)}</option>`).join('')}</select></div>
+  <div><label for="stFrom">From</label><input type="date" id="stFrom" value="${F}" onchange="state.stFrom=this.value;refresh()"></div><div><label for="stTo">To</label><input type="date" id="stTo" value="${T}" onchange="state.stTo=this.value;refresh()"></div>
+  <div style="align-self:end"><button class="sec" onclick="printStatement()">Print / save</button></div></div>
+  <div class="tot" style="margin-top:10px"><div><span>Opening balance on ${dmy(F)}</span><b>${money(open)}</b></div><div><span>Received (in)</span><b>${money(ti)}</b></div><div><span>Paid (out)</span><b>${money(to)}</b></div><div><span><b>Closing balance on ${dmy(T)}</b></span><b>${money(b)}</b></div></div>
+  <div class="card tw" style="margin-top:12px"><table><thead><tr><th>Date</th><th>Ref</th><th>Particulars</th><th class="n">Received</th><th class="n">Paid</th><th class="n">Balance</th></tr></thead><tbody>
+  <tr><td>${dmy(F)}</td><td></td><td><i>Opening balance</i></td><td></td><td></td><td class="n">${fmt(open)}</td></tr>${rows||'<tr><td colspan="6" style="color:var(--mut)">No entries in this period.</td></tr>'}</tbody></table></div>`;
+}
+function printStatement(){const s=state.stRows;if(!s)return;let b=s.open;
+  showDoc(`${head()}<h3>${esc(accName(s.acc).toUpperCase())} — STATEMENT</h3><p>From ${dmy(s.F)} to ${dmy(s.T)}</p><table style="width:100%;border-collapse:collapse"><tr><th>Date</th><th>Ref</th><th>Particulars</th><th>Received</th><th>Paid</th><th>Balance</th></tr>
+  <tr><td>${dmy(s.F)}</td><td></td><td>Opening balance</td><td></td><td></td><td style="text-align:right">${fmt(s.open)}</td></tr>${s.E.map(x=>{b=r2(b+x.dr-x.cr);return`<tr><td>${dmy(x.date)}</td><td>${esc(x.ref)}</td><td>${esc(x.narr)}</td><td style="text-align:right">${x.dr?fmt(x.dr):''}</td><td style="text-align:right">${x.cr?fmt(x.cr):''}</td><td style="text-align:right">${fmt(b)}</td></tr>`}).join('')}
+  <tr><td colspan="3"><b>Total / closing balance</b></td><td style="text-align:right"><b>${fmt(s.ti)}</b></td><td style="text-align:right"><b>${fmt(s.to)}</b></td><td style="text-align:right"><b>${fmt(s.close)}</b></td></tr></table>`,'statement-'+accName(s.acc).replace(/[^A-Za-z0-9]+/g,'-')+'-'+s.F+'-'+s.T+'.html');
+}
+/* bank reconciliation: tick each book entry when it appears in the bank statement */
+const recKey=(k,acc)=>k+'|'+acc;
+function recOf(k,acc){return maps.recon.get(recKey(k,acc))}
+function reconHTML(){
+  const L=cbAccts().filter(a=>a.kind==='bank');if(!L.length)return'<p>Add a bank ledger first (Chart of accounts › + Add bank account).</p>';
+  const acc=L.some(a=>a.id===state.rcAcc)?state.rcAcc:L[0].id,D=state.rcDate||today(),bankBal=state.rcBal===undefined||state.rcBal===''?'':+state.rcBal;
+  const book=r2(balances(D).get(acc)||0),E=entriesFor(acc,'0000-01-01',D).filter(x=>x.k);
+  const unc=E.filter(x=>{const r=recOf(x.k,acc);return!r||r.d>D}),depo=r2(unc.reduce((s,x)=>s+x.dr,0)),chq=r2(unc.reduce((s,x)=>s+x.cr,0));
+  const adj=r2(book-depo+chq),diff=bankBal===''?null:r2(bankBal-adj),show=state.rcAll?E.slice().reverse():unc.slice().reverse();
+  const last=db.recon.filter(r=>r.stmt&&r.acc===acc).sort((a,b)=>String(b.date).localeCompare(a.date))[0];
+  return`<p style="color:var(--mut);margin-top:0">Compare the bank ledger in the books with the bank's statement. Tick each entry that appears in the bank statement and enter the date it cleared. What is left unticked explains the difference.${last?` Last reconciled: <b>${dmy(last.date)}</b> (bank balance ${money(last.bank)}, by ${esc(last.by||'')}).`:''}</p>
+  <div class="row"><div><label for="rcAcc">Bank ledger</label><select id="rcAcc" onchange="state.rcAcc=this.value;refresh()">${L.map(a=>`<option value="${esc(a.id)}" ${a.id===acc?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div>
+  <div><label for="rcDate">Bank statement date</label><input type="date" id="rcDate" value="${D}" onchange="state.rcDate=this.value;refresh()"></div>
+  <div><label for="rcBal">Balance as per bank statement (₹)</label><input type="number" step="0.01" id="rcBal" value="${bankBal}" onchange="state.rcBal=this.value;refresh()"></div></div>
+  <div class="card" style="margin-top:12px"><table><tbody>
+   <tr><td>Balance as per books on ${dmy(D)}</td><td class="n">${fmt(book)}</td></tr>
+   <tr><td>Less: deposits not yet credited by the bank (${unc.filter(x=>x.dr).length})</td><td class="n">− ${fmt(depo)}</td></tr>
+   <tr><td>Add: payments / cheques not yet debited by the bank (${unc.filter(x=>x.cr).length})</td><td class="n">+ ${fmt(chq)}</td></tr>
+   <tr><td><b>Balance expected in the bank statement</b></td><td class="n"><b>${fmt(adj)}</b></td></tr>
+   ${diff===null?'<tr><td colspan="2" style="color:var(--mut)">Enter the bank statement balance above to see the difference.</td></tr>':`<tr><td>Balance as per bank statement</td><td class="n">${fmt(bankBal)}</td></tr><tr><td><b>Difference</b></td><td class="n"><b style="color:${Math.abs(diff)<0.01?'var(--ok,#1a7f37)':'#b42318'}">${fmt(diff)}</b></td></tr>`}
+  </tbody></table>
+  ${diff!==null&&Math.abs(diff)>=0.01?`<div class="warn" style="margin:8px 0 0">Not yet matching. Look for entries in the bank statement that are not in the books (bank charges, interest credited, direct deposits): enter them as vouchers, then tick them here.${can('accounts')?` <button class="sm" onclick="newVoucher('payment')">+ Payment voucher</button> <button class="sm sec" onclick="newVoucher('receipt')">+ Receipt voucher</button>`:''}</div>`:''}
+  ${diff!==null&&Math.abs(diff)<0.01?`<div class="tools"><button onclick="saveRecon('${esc(acc)}','${D}',${bankBal})">Mark reconciled on ${dmy(D)}</button><button class="sec" onclick="printRecon()">Print statement</button></div>`:`<div class="tools"><button class="sec" onclick="printRecon()">Print statement</button></div>`}</div>
+  <div class="tools" style="justify-content:space-between;align-items:center;margin-top:12px"><b>${state.rcAll?'All entries':'Entries not yet cleared'} up to ${dmy(D)}</b><label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" ${state.rcAll?'checked':''} onchange="state.rcAll=this.checked;refresh()"> Show cleared entries too</label></div>
+  <div class="card tw"><table><thead><tr><th>Cleared</th><th>Book date</th><th>Ref</th><th>Particulars</th><th class="n">Deposit</th><th class="n">Withdrawal</th><th>Cleared on (bank date)</th></tr></thead><tbody>${show.map(x=>{const r=recOf(x.k,acc),K=esc(x.k);return`<tr${r&&r.d<=D?' style="opacity:.6"':''}><td><input type="checkbox" style="width:auto" aria-label="Cleared" ${r?'checked':''} onchange="recTick('${K}','${esc(acc)}',this.checked)"></td><td>${dmy(x.date)}</td><td>${esc(x.ref)}</td><td style="white-space:normal;min-width:180px">${esc(x.narr)}</td><td class="n">${x.dr?fmt(x.dr):''}</td><td class="n">${x.cr?fmt(x.cr):''}</td>
+   <td>${r?`<input type="date" value="${esc(r.d)}" style="width:auto" onchange="recDate('${K}','${esc(acc)}',this.value)">`:''}</td></tr>`}).join('')||'<tr><td colspan="7" style="color:var(--mut)">Everything up to this date has cleared.</td></tr>'}</tbody></table></div>`;
+  }
+function recTick(k,acc,on){if(!need('recon'))return;const id=recKey(k,acc);
+  if(on){if(!maps.recon.get(id))addDoc('recon',{id,k,acc,d:state.rcDate||today(),by:curUser.username,on:new Date().toISOString()})}
+  else{maps.recon.delete(id);db.recon=[...maps.recon.values()]}
+  save();refresh();
+}
+function recDate(k,acc,d){if(!need('recon'))return;const r=maps.recon.get(recKey(k,acc));if(!r||!d)return;r.d=d;save();refresh()}
+function saveRecon(acc,date,bank){if(!need('recon'))return;const id='stmt|'+acc+'|'+date;const o={id,stmt:true,acc,date,bank,by:curUser.username,on:new Date().toISOString()};const r=maps.recon.get(id);if(r)Object.assign(r,o);else addDoc('recon',o);save();toast('Reconciliation saved for '+dmy(date));refresh()}
+function printRecon(){
+  const acc=state.rcAcc||((cbAccts().find(a=>a.kind==='bank')||{}).id),D=state.rcDate||today(),book=r2(balances(D).get(acc)||0);
+  const unc=entriesFor(acc,'0000-01-01',D).filter(x=>x.k&&(()=>{const r=recOf(x.k,acc);return!r||r.d>D})());
+  const dep=unc.filter(x=>x.dr),chq=unc.filter(x=>x.cr),sd=r2(dep.reduce((s,x)=>s+x.dr,0)),sc=r2(chq.reduce((s,x)=>s+x.cr,0)),bank=state.rcBal===undefined||state.rcBal===''?null:+state.rcBal;
+  const list=(a,f)=>a.map(x=>`<tr><td>${dmy(x.date)}</td><td>${esc(x.ref)}</td><td>${esc(x.narr)}</td><td style="text-align:right">${fmt(x[f])}</td></tr>`).join('')||'<tr><td colspan="4">None</td></tr>';
+  showDoc(`${head()}<h3>BANK RECONCILIATION STATEMENT</h3><p>${esc(accName(acc))} · as on ${dmy(D)}</p>
+  <table style="width:100%;border-collapse:collapse"><tr><td>Balance as per books</td><td style="text-align:right">${fmt(book)}</td></tr><tr><td>Less: deposits not yet credited by the bank</td><td style="text-align:right">${fmt(sd)}</td></tr><tr><td>Add: payments / cheques not yet presented</td><td style="text-align:right">${fmt(sc)}</td></tr>
+  <tr><td><b>Balance as per bank (expected)</b></td><td style="text-align:right"><b>${fmt(book-sd+sc)}</b></td></tr>${bank===null?'':`<tr><td>Balance as per bank statement</td><td style="text-align:right">${fmt(bank)}</td></tr><tr><td><b>Difference</b></td><td style="text-align:right"><b>${fmt(bank-(book-sd+sc))}</b></td></tr>`}</table>
+  <h4>Deposits not yet credited</h4><table style="width:100%;border-collapse:collapse"><tr><th>Date</th><th>Ref</th><th>Particulars</th><th>Amount</th></tr>${list(dep,'dr')}</table>
+  <h4>Payments not yet presented</h4><table style="width:100%;border-collapse:collapse"><tr><th>Date</th><th>Ref</th><th>Particulars</th><th>Amount</th></tr>${list(chq,'cr')}</table>`,'bank-reconciliation-'+D+'.html');
+}
+/* ============ MONTH CLOSING (lock a month; administrators can still change it) ============ */
+// Closing a month freezes its month-end interest accrual, so its profit and balance sheet stay as they were closed,
+// whatever changes later (settings, interest method). Nobody but an administrator can add, change or undo entries
+// dated in a closed month. An administrator who changes one is asked to confirm; the closed months from that date
+// on are then recalculated and the change is noted in the month's history.
+const mEndOf=m=>{const [y,mo]=m.split('-').map(Number);return new Date(Date.UTC(y,mo,0)).toISOString().slice(0,10)};
+const mLabel=m=>new Date(m+'-01T00:00:00Z').toLocaleString('en-IN',{month:'long',year:'numeric',timeZone:'UTC'});
+function activeLocks(){return db.locks.filter(x=>x.status==='closed').sort((a,b)=>a.end.localeCompare(b.end))}
+function lockDate(){const L=activeLocks();return L.length?L[L.length-1].end:''}
+function lockAt(d){return db.locks.find(x=>x.status==='closed'&&x.end===d&&x.acc)}
+function accrual(d){const L=lockAt(d);return L?JSON.parse(JSON.stringify(L.acc)):accrualLive(d)}
+let resnapFrom='',resnapWhat='';
+async function lockGuard(date,what){
+  const ld=lockDate();if(!ld||!date||date>ld)return true;
+  const m=mLabel(date.slice(0,7));
+  if(!can('admin')){toast(`${m} is closed. Only an administrator can change entries in a closed month.`);return false}
+  if(!await ask(`${m} is closed.\n\nAs administrator you can still make this change (${what}). The closed months from ${m} on will be recalculated, and the change is recorded in Month closing.`,'Change closed month'))return false;
+  if(!resnapFrom||date<resnapFrom)resnapFrom=date;resnapWhat=what;return true;
+}
+function resnap(){ // after an administrator changed a closed month: recompute the frozen figures from that month on
+  if(!resnapFrom)return;const from=resnapFrom,what=resnapWhat;resnapFrom='';resnapWhat='';
+  const L=activeLocks().filter(x=>x.end>=from);L.forEach(x=>{x.status='recalc'});
+  for(const x of L){x.acc=accrualLive(x.end);x.status='closed';(x.adj=x.adj||[]).push({on:new Date().toISOString(),by:curUser?curUser.username:'',what,date:from})}
+}
+function monthPL(F,T){const m=moveIn(F,T),A=accts();let inc=0,exp=0,ii=0;
+  for(const a of A){const v=m.get(a.id)||0;if(a.type==='income'){inc-=v;if(a.sys==='intinc'||a.sys==='peninc')ii-=v}else if(a.type==='expense')exp+=v}
+  return{ii:r2(ii),oi:r2(inc-ii),exp:r2(exp),pr:r2(inc-exp)}}
+function closingHTML(){
+  const firsts=[...db.loans.map(l=>l.date),...db.vouchers.map(v=>v.date),...db.prepaids.map(q=>q.paid),...db.repledges.map(r=>r.date)].filter(Boolean).sort();
+  if(!firsts.length)return'<p>No entries yet.</p>';
+  const td=today(),M=[];let m=firsts[0].slice(0,7);while(m<=td.slice(0,7)){M.push(m);const [y,mo]=m.split('-').map(Number);m=mo===12?(y+1)+'-01':y+'-'+String(mo+1).padStart(2,'0')}
+  const ld=lockDate(),lastClosed=activeLocks().slice(-1)[0];
+  const rows=M.slice().reverse().map(mm=>{const end=mEndOf(mm),L=db.locks.find(x=>x.id===mm),closed=L&&L.status==='closed',p=monthPL(mm+'-01',end),ended=end<td;
+    return`<tr><td><b>${mLabel(mm)}</b></td><td>${closed?`<span class="b closed">Closed</span><br><small style="color:var(--mut)">${dmy(L.on.slice(0,10))} by ${esc(L.by||'')}</small>`:ended?'<span class="b active">Open</span>':'<span class="b">Current month</span>'}</td>
+    <td class="n">${fmt(p.ii)}</td><td class="n">${fmt(p.oi)}</td><td class="n">${fmt(p.exp)}</td><td class="n"><b>${fmt(p.pr)}</b></td>
+    <td>${closed&&(L.adj||[]).length?(L.adj||[]).map(a=>`<small>${dmy(a.on.slice(0,10))} ${esc(a.by)}: ${esc(a.what)}</small>`).join('<br>'):''}${L&&(L.log||[]).length?`<br><small style="color:var(--mut)">${(L.log||[]).map(x=>esc(x)).join('<br>')}</small>`:''}</td>
+    <td>${!closed&&ended&&can('admin')?`<button class="sm" onclick="closeMonth('${mm}')">Close month</button>`:''}${closed&&lastClosed&&lastClosed.id===mm&&can('admin')?`<button class="sec sm" onclick="reopenMonth('${mm}')">Reopen</button>`:''}</td></tr>`}).join('');
+  return`<p style="color:var(--mut);margin-top:0">Close a month when its books are final. Its profit and balance sheet are then kept exactly as closed, and only an administrator can add, change or undo entries dated in it. If an administrator changes a closed month, the app asks first, recalculates the closed months from then on, and records the change here. ${ld?`Books are closed up to <b>${dmy(ld)}</b>.`:'No month is closed yet.'}</p>
+  <div class="card tw"><table><thead><tr><th>Month</th><th>Status</th><th class="n">Interest income</th><th class="n">Other income</th><th class="n">Expenses</th><th class="n">Profit</th><th>Changes after closing</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  <small style="color:var(--mut)">Interest income is on the accrual basis (interest earned in the month, paid or not). Closing a month also closes any earlier open months.</small>`;
+}
+async function closeMonth(mm){if(!need('admin'))return;
+  const end=mEndOf(mm);if(end>=today()){toast('A month can be closed after it has ended.');return}
+  const open=db.loans.map(l=>l.date).concat(db.vouchers.map(v=>v.date)).filter(Boolean).sort()[0]||end;
+  const toClose=[];let m=open.slice(0,7);while(m<=mm){const L=db.locks.find(x=>x.id===m);if(!L||L.status!=='closed')toClose.push(m);const [y,mo]=m.split('-').map(Number);m=mo===12?(y+1)+'-01':y+'-'+String(mo+1).padStart(2,'0')}
+  if(!await ask(`Close ${toClose.map(mLabel).join(', ')}?\n\nAfter closing, staff cannot add or change entries dated up to ${dmy(end)}, and the month-end figures are frozen. An administrator can still make changes (with a warning) or reopen the month.`,'Close'))return;
+  for(const x of toClose){const e=mEndOf(x),o={id:x,month:x,end:e,status:'closed',acc:accrualLive(e),by:curUser.username,on:new Date().toISOString()};const L=maps.locks.get(x);if(L){(o.log=L.log||[]).push(`${dmy(o.on.slice(0,10))} closed again by ${curUser.username}`);Object.assign(L,o)}else addDoc('locks',o)}
+  save();toast(mLabel(mm)+' closed');refresh();
+}
+async function reopenMonth(mm){if(!need('admin'))return;
+  const L=maps.locks.get(mm);if(!L)return;const last=activeLocks().slice(-1)[0];if(!last||last.id!==mm){toast('Reopen the latest closed month first.');return}
+  if(!await ask(`Reopen ${mLabel(mm)}? Entries dated in it can then be changed by everyone with permission. Close it again when done.`,'Reopen'))return;
+  L.status='reopened';(L.log=L.log||[]).push(`${dmy(today())} reopened by ${curUser.username}`);save();toast(mLabel(mm)+' reopened');refresh();
 }
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
@@ -1291,13 +1441,25 @@ function ppView(id){const q=maps.prepaids.get(id);if(!q)return;const td=today();
 // When the customer pays all interest and penal due, a new period starts at the month-1 rate.
 // Penal interest (l.penalty % per month) is extra, on principal, only for days after maturity.
 const slabRate=(l,e)=>{const r=l.rates;return e<=30?r[0]:e<=60?r[1]:e<=180?r[2]:r[3]};
+const wk=d=>d<=0?0:Math.ceil(d/7);
+function slabWeeks(l,t){const D=Math.max(0,days(l.cycStart,t));return{D,W:Math.max(wk(D),firstWeekDue(l,t)?1:0)}}
 function slabInt(l,t){
+  if((db.settings.intMode||'week')==='week'){ // weeks since the period began, rounded up; rate ÷ 4 per week
+    const D=Math.max(0,days(l.cycStart,t)),rate=slabRate(l,D);let s=0;
+    for(const g of l.segs){const a=days(l.cycStart,g.s),b=days(l.cycStart,g.e&&g.e<t?g.e:t);const w=wk(b)-wk(a);if(w>0)s+=g.p*rate/100*w/4}
+    return s;
+  }
+  return slabIntDays(l,t);
+}
+function slabIntDays(l,t){
   const rate=slabRate(l,Math.max(0,days(l.cycStart,t)));let s=0;
   for(const g of l.segs){const end=g.e&&g.e<t?g.e:t,dd=days(g.s,end);if(dd>0)s+=g.p*rate/100*dd/30}
   return s;
 }
+function firstWeekDue(l,asOf){return (db.settings.intMode||'week')==='week'&&l.rates&&l.segs&&!l.cycN&&asOf===l.date&&l.cycStart===l.date&&l.lastCalc===l.date&&!(l.intDue>0)&&!(l.cycPaid>0)}
 function accrue(l,asOf){
-  if(!live(l)||asOf<=l.lastCalc)return{int:0,pen:0};
+  if(!live(l)||asOf<l.lastCalc)return{int:0,pen:0};
+  if(asOf===l.lastCalc){if(firstWeekDue(l,asOf)){const r=slabRate(l,0);return{int:l.segs.reduce((s,g)=>s+g.p*r/100/4,0),pen:0}}return{int:0,pen:0}}
   const from=l.lastCalc,to=asOf,mat=l.maturity;
   let nd=0,pd=0;
   if(to<=mat)nd=days(from,to);
@@ -1322,7 +1484,7 @@ function settle(l,date,amount){ // bring accrual to date, then apply payment: in
   const pr=r2(Math.min(rem,l.principal));l.principal=r2(l.principal-pr);
   if(l.rates&&l.segs){
     l.cycPaid=r2((l.cycPaid||0)+pi);
-    if(l.intDue<=0&&l.penDue<=0){l.cycStart=date;l.segs=[{s:date,p:l.principal}];l.cycPaid=0}  // all paid: new period at month-1 rate
+    if(l.intDue<=0&&l.penDue<=0){l.cycStart=date;l.segs=[{s:date,p:l.principal}];l.cycPaid=0;l.cycN=(l.cycN||0)+1}  // all paid: new period at month-1 rate
   }
   return{int:pi,pen:pp,prin:pr};
 }
@@ -1334,7 +1496,7 @@ function settleSplit(l,date,I,P,waive){ // interest (with penal) and principal r
   const pr=r2(Math.min(P,l.principal));l.principal=r2(l.principal-pr);
   if(l.rates&&l.segs){
     l.cycPaid=r2((l.cycPaid||0)+pi);
-    if(l.intDue<=0&&l.penDue<=0){l.cycStart=date;l.segs=[{s:date,p:l.principal}];l.cycPaid=0}
+    if(l.intDue<=0&&l.penDue<=0){l.cycStart=date;l.segs=[{s:date,p:l.principal}];l.cycPaid=0;l.cycN=(l.cycN||0)+1}
     else if(pr>0){const g=l.segs[l.segs.length-1];if(g)g.e=date;l.segs.push({s:date,p:l.principal})}   // interest still due: smaller principal from today, same period
   }
   return{int:pi,pen:pp,prin:pr,xint:rem,waive:wv};
@@ -1574,6 +1736,7 @@ async function createLoan(){if(!need('loan'))return;
   const acc=$('#nAcc').value||'a_cash',pkt=$('#nPkt').value.trim(),loc=$('#nLoc').value||'Main Safe';
   const ten=Math.max(1,parseInt($('#nTen').value)||1),date=$('#nDate').value||today();
   if(pkt&&db.loans.some(l=>live(l)&&l.packet&&l.packet.no===pkt))return err('Packet number '+pkt+' is already used by an active loan.');
+  if(!await lockGuard(date,'new loan dated '+dmy(date)))return err('The loan date is in a closed month.');
   err('');const btn=$('#issueBtn');btn.disabled=true;btn.textContent='Saving…';
   let custPhotoId=null;const ornIds=[];
   try{
@@ -1613,7 +1776,7 @@ function viewLoan(id,asOf){
   ${rp?`<div class="warn">This gold is repledged with <b>${esc(rp.lender)}</b> (${esc(rp.ref||'')}). Release it from the Repledge page before closing or auctioning the loan.</div>`:''}
   <div class="tw"><table><thead><tr><th>Item</th><th>Karat</th><th class="n">Gross g</th><th class="n">Net g</th><th class="n">Value</th></tr></thead><tbody>${l.items.map(i=>`<tr><td>${esc(i.desc)}</td><td>${i.karat}K</td><td class="n">${fmt(i.gross)}</td><td class="n">${fmt(i.net)}</td><td class="n">${fmt(i.value)}</td></tr>`).join('')}</tbody></table></div>
   ${live(l)?`<h3>Amount due as on <input type="date" id="asOf" value="${d0}" min="${l.lastCalc}" style="width:auto;display:inline-block" onchange="viewLoan('${I}',this.value)"></h3>
-  <div class="tot"><div><span>Principal outstanding</span><b>${money(d.prin)}</b></div><div><span>Interest due</span><b>${money(d.int)}</b></div><div><span>Penal charges</span><b>${money(d.pen)}</b></div><div><span><b>Total to close the loan</b></span><b>${money(d.total)}</b></div></div>
+  <div class="tot"><div><span>Principal outstanding</span><b>${money(d.prin)}</b></div><div><span>Interest due${l.rates&&l.segs&&(db.settings.intMode||'week')==='week'?(()=>{const w=slabWeeks(l,d0);return` <small style="color:var(--mut)">(${w.W} week${w.W===1?'':'s'} · ${w.D} days since ${dmy(l.cycStart)} · ${slabRate(l,w.D)}% a month)</small>`})():''}</span><b>${money(d.int)}</b></div><div><span>Penal charges</span><b>${money(d.pen)}</b></div><div><span><b>Total to close the loan</b></span><b>${money(d.total)}</b></div></div>
   <div id="aErr" class="err"></div>
   <div class="card" style="margin-top:12px">
    <div class="row"><div><label for="payAcc">Cash / bank ledger for this entry</label><select id="payAcc" onchange="state.acc=this.value">${cbOptions(state.acc)}</select></div>
@@ -1631,9 +1794,9 @@ function viewLoan(id,asOf){
   ${l.auction?`<div class="warn" style="margin-top:12px"><b>Auction:</b> sold on ${dmy(l.auction.date)} for ${money(l.auction.amount)}${l.auction.buyer?' to '+esc(l.auction.buyer):''}. ${l.auction.surplus>0?'Surplus returned to customer: '+money(l.auction.surplus):''}${l.auction.shortfall>0?'Shortfall (loss): '+money(l.auction.shortfall):''}</div>`:''}
   <div id="lphotos"></div>
   <h3>Ledger</h3><div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th class="n">Interest</th><th class="n">Penal</th><th class="n">Principal</th><th>Cash / bank</th><th>Note</th><th></th></tr></thead><tbody>${
-   l.txns.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td class="n">${fmt(t.int)}</td><td class="n">${fmt(t.pen)}</td><td class="n">${fmt(t.prin)}</td><td>${t.type==='writeoff'?'—':esc(accName(t.acc||'a_cash'))}</td><td>${esc(t.note||'')}${t.by?` <small style="color:var(--mut)">· ${esc(t.by)}</small>`:''}</td><td>${['payment','renew','close','topup'].includes(t.type)?`<button class="sec sm" onclick="printReceipt('${I}','${esc(t.id)}')">Receipt</button> `:''}<button class="sec sm" onclick="editLoanTxn('${I}','${esc(t.id)}')">Edit</button></td></tr>`).join('')}</tbody></table></div>
+   l.txns.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td class="n">${fmt(t.int)}</td><td class="n">${fmt(t.pen)}</td><td class="n">${fmt(t.prin)}</td><td>${t.type==='writeoff'?'—':esc(accName(t.acc||'a_cash'))}</td><td>${esc(t.note||'')}${t.by?` <small style="color:var(--mut)">· ${esc(t.by)}</small>`:''}</td><td>${['payment','renew','close','topup'].includes(t.type)?`<button class="sec sm" onclick="printReceipt('${I}','${esc(t.id)}')">Receipt</button> `:''}${can('editloan')?`<button class="sec sm" onclick="editLoanTxn('${I}','${esc(t.id)}')">Edit</button>`:''}</td></tr>`).join('')}</tbody></table></div>
   ${loanEditsHTML(l)}
-  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button>${can('admin')?`<button class="sec" onclick="editLoan('${I}')">Edit loan</button>`:''}</div>`);
+  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button>${can('editloan')?`<button class="sec" onclick="editLoan('${I}')">Edit loan</button>`:''}</div>`);
   loanPhotosUI(id);ensurePhotos([c.photo,...(l.photos||[])]).then(()=>{if($('#lphotos'))loanPhotosUI(id)}).catch(()=>{});
 }
 function auctionForm(l,d){
@@ -1646,6 +1809,7 @@ async function txnDate(l){
   const e=$('#aErr');const d=($('#asOf')||{}).value||today();
   if(boot!=='ready'||unconfirmed){e.textContent='Still connecting to the database. Wait a moment and try again.';return null}
   if(d<l.lastCalc){e.textContent='Date cannot be earlier than the last transaction ('+dmy(l.lastCalc)+').';return null}
+  if(!await lockGuard(d,'entry on loan '+l.no))return null;
   if(d>today()&&!await ask('This date is in the future. Continue?','Continue'))return null;
   e.textContent='';seedChart();return d;
 }
@@ -1720,12 +1884,12 @@ async function doClose(id){if(!need('loan'))return;
   pushMove(l,date,'Released to customer','Loan closed');
   save();toast('Loan closed');viewLoan(id,date);
 }
-async function markAuction(id){if(!need('admin'))return;
+async function markAuction(id){if(!need('auction'))return;
   const l=getLoan(id);
   if(!isAuctionDue(l)&&!await ask(`This loan is only ${days(l.maturity,today())} days past maturity (policy: ${db.settings.auctionDays} days). Mark for auction anyway?`,'Mark for auction'))return;
   l.status='auction';l.auctionMarked=today();save();toast('Marked for auction');viewLoan(id);
 }
-async function doAuction(id){if(!need('admin'))return;
+async function doAuction(id){if(!need('auction'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
   if(l.rp){$('#aErr').textContent='This gold is repledged. Release it on the Repledge page first.';return}
   const amt=r2(parseFloat($('#aAmt').value)||0);if(amt<=0){$('#aErr').textContent='Enter the sale amount.';return}
@@ -1990,16 +2154,16 @@ function buildEntries(){
         case'surplus':L.push(JL(SA('surplus'),t.amount),JL(cb,-t.amount));break;
         case'writeoff':{const ip=r2((t.int||0)+(t.pen||0));L.push(JL(SA('loss'),t.amount));if(t.prin)L.push(JL(SA('loans'),-t.prin));if(ip)L.push(JL(SA('intrec'),-ip));break}
       }
-      if(L.length)E.push({date:t.date,ref:l.no,narr:t.type[0].toUpperCase()+t.type.slice(1)+' — '+who,lines:L});
+      if(L.length)E.push({k:'l:'+t.id,date:t.date,ref:l.no,narr:t.type[0].toUpperCase()+t.type.slice(1)+' — '+who,lines:L});
     }
   }
-  for(const v of db.vouchers)E.push({date:v.date,ref:v.no,narr:v.narr||v.type,lines:(v.lines||[]).map(x=>({a:x.a,dr:r2(+x.dr||0),cr:r2(+x.cr||0)})),vid:v.id});
-  for(const m of db.cash)E.push({date:m.date,ref:'Old cash book',narr:m.desc,lines:m.type==='in'?[JL(SA('cash'),m.amount),JL(SA('suspense'),-m.amount)]:[JL(SA('suspense'),m.amount),JL(SA('cash'),-m.amount)]});
+  for(const v of db.vouchers)E.push({k:'v:'+v.id,date:v.date,ref:v.no,narr:v.narr||v.type,lines:(v.lines||[]).map(x=>({a:x.a,dr:r2(+x.dr||0),cr:r2(+x.cr||0)})),vid:v.id});
+  for(const m of db.cash)E.push({k:'c:'+(m.id||m.date+':'+m.amount+':'+m.desc),date:m.date,ref:'Old cash book',narr:m.desc,lines:m.type==='in'?[JL(SA('cash'),m.amount),JL(SA('suspense'),-m.amount)]:[JL(SA('suspense'),m.amount),JL(SA('cash'),-m.amount)]});
   for(const r of db.repledges)for(const t of r.txns||[]){
     const cb=t.acc||SA('cash'),n=r.lender+(r.ref?' ('+r.ref+')':'');
-    if(t.type==='disburse')E.push({date:t.date,ref:'RP',narr:'Repledge funds received — '+n,lines:[JL(cb,t.amount),JL(SA('borrow'),-t.amount)]});
-    if(t.type==='repay')E.push({date:t.date,ref:'RP',narr:'Repledge principal repaid — '+n,lines:[JL(SA('borrow'),t.amount),JL(cb,-t.amount)]});
-    if(t.type==='interest')E.push({date:t.date,ref:'RP',narr:'Repledge interest paid — '+n,lines:[JL(SA('intpay'),t.amount),JL(cb,-t.amount)]});
+    if(t.type==='disburse')E.push({k:'r:'+t.id,date:t.date,ref:'RP',narr:'Repledge funds received — '+n,lines:[JL(cb,t.amount),JL(SA('borrow'),-t.amount)]});
+    if(t.type==='repay')E.push({k:'r:'+t.id,date:t.date,ref:'RP',narr:'Repledge principal repaid — '+n,lines:[JL(SA('borrow'),t.amount),JL(cb,-t.amount)]});
+    if(t.type==='interest')E.push({k:'r:'+t.id,date:t.date,ref:'RP',narr:'Repledge interest paid — '+n,lines:[JL(SA('intpay'),t.amount),JL(cb,-t.amount)]});
   }
   for(const e of ppEntries())E.push(e);
   return E.sort((a,b)=>a.date.localeCompare(b.date));
@@ -2010,7 +2174,7 @@ function recvAt(d){
   for(const l of db.loans){if(l.date>d)continue;const x=replay(l,d);if(!x.issued||!live(x))continue;const q=dues(x,d);int+=q.int;pen+=q.pen;if(d>x.maturity){oInt+=q.int;oPen+=q.pen}}
   return{int:r2(int),pen:r2(pen),oInt:r2(oInt),oPen:r2(oPen)};
 }
-function accrual(d){
+function accrualLive(d){
   let ci=0,cp=0;
   for(const l of db.loans)for(const t of l.txns){if(t.date>d)break;if(['payment','renew','close','auction','writeoff'].includes(t.type)){ci+=t.int||0;cp+=t.pen||0}}
   const rv=recvAt(d);let ex=0;for(const r of db.repledges)ex+=rpCalc(r,d).accrued;
@@ -2051,9 +2215,12 @@ function rpCalc(r,d){
 
 /* ============ ACCOUNTS PAGE ============ */
 function accounts(){
-  const t=state.acTab||'chart';if(can('admin')&&boot==='ready'&&ensureAP()){syncAPOpen();save()}
+  if(can('accounts')&&boot==='ready'&&ensureAP()){syncAPOpen();save()}
+  const full=can('v_accounts')||can('accounts'),tabs=[...(full?[['chart','Chart of accounts'],['vouch','Vouchers'],['parties','Parties (payable)'],['prepaid','Prepaid expenses']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])];
+  if(!tabs.length)return'<div class="warn">Your login cannot open this page. Ask an administrator.</div>';
+  const t=tabs.some(x=>x[0]===state.acTab)?state.acTab:tabs[0][0];
   const B=(k,l)=>`<button class="${t===k?'':'sec'}" onclick="state.acTab='${k}';refresh()">${l}</button>`;
-  return`<h2>Accounts</h2><div class="tools">${B('chart','Chart of accounts')}${B('vouch','Vouchers')}${B('parties','Parties (payable)')}${B('prepaid','Prepaid expenses')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():vouchHTML()}`;
+  return`<h2>Accounts</h2><div class="tools">${tabs.map(x=>B(x[0],x[1])).join('')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():t==='stmt'?cbStatementHTML():t==='recon'?reconHTML():t==='close'?closingHTML():vouchHTML()}`;
 }
 function chartHTML(){
   const bal=balances(today()),A=accts();
@@ -2064,11 +2231,11 @@ function chartHTML(){
    rows.map(a=>{const b=bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td>${esc(a.name)}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> <button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
   <small style="color:var(--mut)">Opening balances are amounts before you started using this software: enter them on the normal side (debit for assets and expenses, credit for the others). Loan principal and interest receivable come from the loan records, so leave those at zero.</small>`;
 }
-function addBankAcct(){if(!need('admin'))return;
+function addBankAcct(){if(!need('accounts'))return;
   const n=accts().filter(a=>a.kind==='bank').length+1,code=String(1010+n-1);
   editAcct(null,{code,name:'Bank Account '+n,type:'asset',kind:'bank'});
 }
-function editAcct(id,preset){if(!need('admin'))return;
+function editAcct(id,preset){if(!need('accounts'))return;
   const a=id?(maps.accounts.get(id)||accts().find(x=>x.id===id)):Object.assign({code:'',name:'',type:'expense',kind:'',open:0,active:true},preset||{});
   openModal(`<h2>${id?'Edit':'Add'} account</h2><div class="row">
   <div><label for="acCode">Code</label><input id="acCode" value="${esc(a.code)}"></div><div><label for="acName">Account name *</label><input id="acName" value="${esc(a.name)}"></div>
@@ -2078,7 +2245,7 @@ function editAcct(id,preset){if(!need('admin'))return;
   <div><label for="acAct">Status</label><select id="acAct" ${a.sys?'disabled':''}><option value="1">Active</option><option value="0" ${a.active===false?'selected':''}>Inactive</option></select></div></div>
   <div id="acErr" class="err"></div><div class="tools"><button onclick="saveAcct('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-function saveAcct(id){if(!need('admin'))return;
+async function saveAcct(id){if(!need('accounts'))return;
   const e=m=>{$('#acErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database. Try again in a moment.');
   const code=$('#acCode').value.trim(),name=$('#acName').value.trim();if(!name)return e('Enter the account name.');
@@ -2087,6 +2254,7 @@ function saveAcct(id){if(!need('admin'))return;
   const kind=$('#acKind').value,type=$('#acType').value;
   if(kind&&type!=='asset')return e('Cash and bank ledgers must be asset accounts.');
   const o={code,name,open:r2(parseFloat($('#acOpen').value)||0)};
+  {const a0=id&&maps.accounts.get(id);if(id!==AP&&(a0?+a0.open||0:0)!==o.open&&!await lockGuard('0000-01-01','opening balance of '+name))return}
   if(id&&id===AP)delete o.open;
   if(id){const a=maps.accounts.get(id);if(!a)return e('Account not found.');Object.assign(a,o);if(!a.sys){a.type=type;a.kind=kind;a.active=$('#acAct').value==='1'}else if(a.sys!=='cash'&&a.sys!=='bank1'){a.kind=kind}}
   else addDoc('accounts',Object.assign({id:'a_'+uid(),sys:'',type,kind,active:$('#acAct').value==='1'},o));
@@ -2120,7 +2288,7 @@ function vouchTable(){
 }
 function editEntry(k,id,tid){if(k==='pp')return editPrepaid(id);if(k==='m'){const v=maps.vouchers.get(id);if(v)newVoucher(v.type,id)}else if(k==='l')editLoanTxn(id,tid);else editRpTxn(id,tid)}
 const isCBAcc=id=>{const a=accts().find(y=>y.id===id);return!!a&&(a.kind==='cash'||a.kind==='bank')};
-function newVoucher(type,id){if(!need('admin'))return;
+function newVoucher(type,id){if(!need('accounts'))return;
   const v=id?maps.vouchers.get(id):null;if(id&&!v)return;
   const L=v?(v.lines||[]):[],nonCB=a=>!(a.kind==='cash'||a.kind==='bank');
   if(v&&type!=='journal'&&L.length!==2)type='journal';
@@ -2148,10 +2316,10 @@ function newVoucher(type,id){if(!need('admin'))return;
   openModal(`<h2>${v?'Edit':'New'} ${esc(VT[type][1])} voucher${v?' '+esc(v.no):''}</h2><div class="row"><div><label for="vDate">Date</label><input id="vDate" type="date" value="${v?v.date:today()}"></div><div style="grid-column:span 2"><label for="vNarr">Narration</label><input id="vNarr" value="${esc(v?v.narr||'':'')}"></div></div>${body}
   <div id="vErr" class="err"></div><div class="tools"><button onclick="saveVoucher('${type}','${v?esc(v.id):''}')">${v?'Save changes':'Save voucher'}</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-function saveVoucher(type,id){if(!need('admin'))return;
+async function saveVoucher(type,id){if(!need('accounts'))return;
   const e=m=>{$('#vErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database. Try again in a moment.');
-  const date=$('#vDate').value||today(),narr=$('#vNarr').value.trim();let lines=[];
+  const date=$('#vDate').value||today(),narr=$('#vNarr').value.trim();let lines=[];{const ov=id&&maps.vouchers.get(id),gd=ov&&ov.date<date?ov.date:date;if(!await lockGuard(gd,'voucher'+(ov?' '+ov.no:'')))return}
   if(type==='journal'){
     for(let i=0;$('#jA'+i);i++){const a=$('#jA'+i).value,dr=r2(parseFloat($('#jD'+i).value)||0),cr=r2(parseFloat($('#jC'+i).value)||0),p=($('#jP'+i)||{}).value||'';if(!a&&!dr&&!cr)continue;if(!a)return e('Choose an account on every line with an amount.');if(dr&&cr)return e('Use either debit or credit on a line, not both.');if(a===AP&&(dr||cr)&&!p)return e('Choose the party on the Accounts Payable line.');if(dr||cr)lines.push(a===AP?{a,dr,cr,p}:{a,dr,cr})}
     const td=r2(lines.reduce((s,x)=>s+x.dr,0)),tc=r2(lines.reduce((s,x)=>s+x.cr,0));
@@ -2175,7 +2343,7 @@ function undoGroup(l){ // an auction is undone together with its surplus and wri
   if(['auction','surplus','writeoff'].includes(last.type)){let i=T.length-1;while(i>0&&T[i].type!=='auction')i--;return T.slice(i)}
   return[last];
 }
-function editLoanTxn(lid,tid){if(!need('admin'))return;
+function editLoanTxn(lid,tid){if(!need('editloan'))return;
   const l=getLoan(lid),t=l&&l.txns.find(x=>x.id===tid);if(!t)return;
   const g=undoGroup(l),canUndo=g.includes(t)&&g[0].type!=='issue'&&!l.rp;
   openModal(`<h2>Edit entry · ${esc(l.no)} ${esc(t.type)}</h2>
@@ -2184,8 +2352,9 @@ function editLoanTxn(lid,tid){if(!need('admin'))return;
   <div class="tools"><button onclick="saveLoanTxn('${esc(lid)}','${esc(tid)}')">Save changes</button>${canUndo?`<button class="red" onclick="undoLoanTxn('${esc(lid)}')">Undo ${g.length>1?'these '+g.length+' entries':'this entry'}</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>
   <small style="color:var(--mut)">${canUndo?'To change the date or amount, undo the entry and record it again on the loan. The balance and interest are recalculated as they were before it.':'The date and amount drive the loan calculation, so only the latest entry on a loan can be undone'+(l.rp?', and not while its gold is repledged':'')+'. The first entry (the loan itself) cannot be undone.'}</small>`);
 }
-function saveLoanTxn(lid,tid){if(!need('admin'))return;
+async function saveLoanTxn(lid,tid){if(!need('editloan'))return;
   const l=getLoan(lid),t=l&&l.txns.find(x=>x.id===tid);if(!t)return;
+  if($('#etAcc')&&$('#etAcc').value!==(t.acc||SA('cash'))&&!await lockGuard(t.date,'ledger of a loan entry'))return;
   if(boot!=='ready'||unconfirmed){toast('Still connecting to the database.');return}
   if($('#etAcc')){t.acc=$('#etAcc').value;seedChart()}t.note=$('#etNote').value.trim();
   save();closeModal();toast('Entry updated');refresh();
@@ -2193,13 +2362,14 @@ function saveLoanTxn(lid,tid){if(!need('admin'))return;
 function rebuildLoan(l,wasAuction){
   const x=replay(l,'9999-12-31');
   l.principal=x.principal;l.intDue=x.intDue;l.penDue=x.penDue;l.lastCalc=x.lastCalc;l.maturity=x.maturity;
-  if(l.rates){l.cycStart=x.cycStart;l.segs=x.segs;l.cycPaid=x.cycPaid}
+  if(l.rates){l.cycStart=x.cycStart;l.segs=x.segs;l.cycPaid=x.cycPaid;if(x.cycN)l.cycN=x.cycN;else delete l.cycN}
   l.renewals=l.txns.filter(t=>t.type==='renew').length;
   if(x.status==='active'){l.status=wasAuction||l.status==='auction'?'auction':'active';delete l.closedDate;delete l.auction}else l.status=x.status;
 }
-async function undoLoanTxn(lid){if(!need('admin'))return;
+async function undoLoanTxn(lid){if(!need('editloan'))return;
   const l=getLoan(lid),g=undoGroup(l);if(!g.length||g[0].type==='issue'||l.rp)return;
   if(boot!=='ready'||unconfirmed){toast('Still connecting to the database.');return}
+  if(!await lockGuard(g[0].date,'undo on loan '+l.no))return;
   if(!await ask(`Undo ${g.map(t=>t.type+' of '+money(t.amount)).join(', ')} on ${l.no} dated ${dmy(g[0].date)}? The loan goes back to how it was before.`,'Undo'))return;
   const types=g.map(t=>t.type);
   l.txns.splice(l.txns.length-g.length,g.length);
@@ -2208,7 +2378,7 @@ async function undoLoanTxn(lid){if(!need('admin'))return;
   rebuildLoan(l,types.includes('auction'));
   save();closeModal();toast('Entry undone');refresh();
 }
-function editRpTxn(rid,tid){if(!need('admin'))return;
+function editRpTxn(rid,tid){if(!need('repledge'))return;
   const r=maps.repledges.get(rid),t=r&&(r.txns||[]).find(x=>x.id===tid);if(!t)return;
   const i=r.txns.indexOf(t),canUndo=r.status==='active'&&i===r.txns.length-1&&i>0;
   openModal(`<h2>Edit repledge entry · ${esc(r.lender)}</h2>
@@ -2217,18 +2387,20 @@ function editRpTxn(rid,tid){if(!need('admin'))return;
   <div class="tools"><button onclick="saveRpTxn('${esc(rid)}','${esc(tid)}')">Save changes</button>${canUndo?`<button class="red" onclick="undoRpTxn('${esc(rid)}')">Undo this entry</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>
   <small style="color:var(--mut)">${canUndo?'To change the date or amount, undo the entry and record it again on the Repledge page.':'Only the latest entry of an active repledge can be undone. The first entry (funds received) cannot.'}</small>`);
 }
-function saveRpTxn(rid,tid){if(!need('admin'))return;
+async function saveRpTxn(rid,tid){if(!need('repledge'))return;
   const r=maps.repledges.get(rid),t=r&&(r.txns||[]).find(x=>x.id===tid);if(!t)return;
+  if($('#erAcc').value!==(t.acc||SA('cash'))&&!await lockGuard(t.date,'ledger of a repledge entry'))return;
   if(boot!=='ready'||unconfirmed){toast('Still connecting to the database.');return}
   t.acc=$('#erAcc').value;t.note=$('#erNote').value.trim();seedChart();save();closeModal();toast('Entry updated');refresh();
 }
-async function undoRpTxn(rid){if(!need('admin'))return;
+async function undoRpTxn(rid){if(!need('repledge'))return;
   const r=maps.repledges.get(rid);if(!r||r.status!=='active'||(r.txns||[]).length<2)return;
   const t=r.txns[r.txns.length-1];
+  if(!await lockGuard(t.date,'undo on repledge'))return;
   if(!await ask(`Undo ${t.type} of ${money(t.amount)} dated ${dmy(t.date)} on the ${r.lender} repledge?`,'Undo'))return;
   r.txns.pop();save();closeModal();toast('Entry undone');refresh();
 }
-async function delVoucher(id){if(!need('admin'))return;const v=maps.vouchers.get(id);if(v&&await ask('Delete voucher '+v.no+'? Its entries are removed from the books.','Delete')){delDoc('vouchers',id);refresh()}}
+async function delVoucher(id){if(!need('accounts'))return;const v=maps.vouchers.get(id);if(v&&!await lockGuard(v.date,'delete voucher '+v.no))return;if(v&&await ask('Delete voucher '+v.no+'? Its entries are removed from the books.','Delete')){delDoc('vouchers',id);refresh()}}
 function printVoucher(id){
   const v=maps.vouchers.get(id);if(!v)return;const tot=(v.lines||[]).reduce((s,x)=>s+(+x.dr||0),0);
   showDoc(`${head()}<h3>${esc((VT[v.type]||['','Voucher'])[1].toUpperCase())} VOUCHER</h3><p>No: <b>${esc(v.no)}</b> &nbsp; Date: ${dmy(v.date)}</p>
@@ -2295,7 +2467,7 @@ function savePacket(id){if(!need('stock'))return;
   save();closeModal();toast('Packet saved');refresh();
 }
 function quickVerify(id){if(!need('stock'))return;const l=getLoan(id);l.packet=Object.assign({no:'',loc:''},l.packet||{},{ver:'verified',verOn:today()});save();$('#stBody').innerHTML=stockTable()}
-async function startVerification(){if(!need('admin'))return;
+async function startVerification(){if(!need('stock'))return;
   const all=db.loans.filter(live);
   if(!await ask(`Start a new physical verification? All ${all.length} packets in custody are set to "Pending" so each can be checked again.`,'Start'))return;
   all.forEach(l=>{l.packet=Object.assign({no:'',loc:''},l.packet||{},{ver:'pending'})});db.settings.lastVerified=today();save();refresh();
@@ -2313,7 +2485,7 @@ function repledge(){
   R.map(r=>{const c=rpCalc(r,td);return`<tr class="click" onclick="viewRepledge('${esc(r.id)}')"><td><b>${esc(r.lender)}</b></td><td>${esc(r.ref||'')}</td><td>${dmy(r.date)}</td><td>${dmy(r.maturity)}</td><td class="n">${(r.loanIds||[]).length}</td><td class="n">${fmt(c.prin)}</td><td class="n">${r.rate}%</td><td class="n">${fmt(c.payable)}</td><td>${r.status==='active'?'<span class="b active">Active</span>':'<span class="b closed">Closed</span>'}</td><td><button class="sec sm">Open</button></td></tr>`}).join('')||'<tr><td colspan="10" style="color:var(--mut)">No repledges yet.</td></tr>'}</tbody></table></div>`;
 }
 function rpCandidates(){return db.loans.filter(l=>l.status==='active'&&!l.rp)}
-function newRepledge(){if(!need('admin'))return;
+function newRepledge(){if(!need('repledge'))return;
   const C=rpCandidates();
   openModal(`<h2>New repledge</h2><div class="row">
   <div><label for="rLender">Lender (bank / financier) *</label><input id="rLender"></div><div><label for="rRef">Their reference / account no</label><input id="rRef"></div>
@@ -2330,11 +2502,12 @@ function rpFilter(){const q=$('#rQ').value.toLowerCase();document.querySelectorA
 function rpSel(){return[...document.querySelectorAll('.rChk:checked')].map(x=>getLoan(x.value)).filter(Boolean)}
 function rpSum(){const S=rpSel(),nw=S.reduce((s,l)=>s+l.netWt,0),v=S.reduce((s,l)=>s+mktValue(l),0),p=S.reduce((s,l)=>s+l.principal,0),a=parseFloat($('#rAmt').value)||0;
   $('#rSum').innerHTML=`<div><span>Packets</span><b>${S.length}</b></div><div><span>Net gold</span><b>${fmt(nw)} g</b></div><div><span>Market value</span><b>${money(v)}</b></div><div><span>Customer loan principal</span><b>${money(p)}</b></div>${a&&v?`<div><span>Borrowing as % of gold value</span><b>${fmt(a/v*100)}%</b></div>`:''}`}
-function saveRepledge(){if(!need('admin'))return;
+async function saveRepledge(){if(!need('repledge'))return;
   const e=m=>{$('#rErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database.');
   const lender=$('#rLender').value.trim(),amt=r2(parseFloat($('#rAmt').value)||0),S=rpSel(),date=$('#rDate').value||today();
   if(!lender)return e('Enter the lender name.');if(amt<=0)return e('Enter the amount received.');if(!S.length)return e('Select at least one packet.');
+  if(!await lockGuard(date,'new repledge'))return;
   seedChart();
   const ten=Math.max(1,parseInt($('#rTen').value)||12);
   const r={id:uid(),lender,ref:$('#rRef').value.trim(),date,rate:Math.max(0,parseFloat($('#rRate').value)||0),tenure:ten,maturity:addMonths(date,ten),loanIds:S.map(l=>l.id),status:'active',
@@ -2358,16 +2531,16 @@ function viewRepledge(id,asOf){
   <h3>Transactions</h3><div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th>Cash / bank</th><th>Note</th><th></th></tr></thead><tbody>${(r.txns||[]).map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td>${esc(accName(t.acc))}</td><td>${esc(t.note||'')}</td><td><button class="sec sm" onclick="editRpTxn('${I}','${esc(t.id)}')">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
 }
 function rpLast(r){return(r.txns||[]).reduce((m,t)=>t.date>m?t.date:m,r.date)}
-function rpTxn(id,type){if(!need('admin'))return;
+async function rpTxn(id,type){if(!need('repledge'))return;
   const r=maps.repledges.get(id),date=$('#rpAsOf').value||today(),amt=r2(parseFloat($('#rpAmt').value)||0),e=m=>{$('#rpErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database.');
-  if(amt<=0)return e('Enter the amount.');if(date<rpLast(r))return e('Date cannot be earlier than the last entry ('+dmy(rpLast(r))+').');
+  if(amt<=0)return e('Enter the amount.');if(date<rpLast(r))return e('Date cannot be earlier than the last entry ('+dmy(rpLast(r))+').');if(!await lockGuard(date,'repledge entry'))return;
   const c=rpCalc(r,date);if(type==='repay'&&amt>c.prin)return e('More than the principal outstanding ('+money(c.prin)+').');
   seedChart();
   r.txns.push({id:uid(),date,type,amount:amt,acc:$('#rpAcc').value,note:{interest:'Interest paid',repay:'Principal repaid',disburse:'Additional funds received'}[type]});
   save();toast('Saved');viewRepledge(id,date);
 }
-async function rpClose(id){if(!need('admin'))return;
+async function rpClose(id){if(!need('repledge'))return;
   const r=maps.repledges.get(id),date=$('#rpAsOf').value||today(),acc=$('#rpAcc').value,e=m=>{$('#rpErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database.');
   if(date<rpLast(r))return e('Date cannot be earlier than the last entry ('+dmy(rpLast(r))+').');
@@ -2751,7 +2924,7 @@ function setup(){
   return`<h2>Settings</h2>
   ${folderCard()}${usersCard()}${logoCard()}
   <div class="card"><h3 style="margin-top:0">Today's gold rate</h3><div class="row">${f('gold24','24K gold rate per gram (₹)','number')}</div><small style="color:var(--mut)">Other karats are calculated automatically (22K = 22/24 of this rate). Update every morning. Loans keep the rate they were pledged at.</small></div>
-  <div class="card"><h3 style="margin-top:0">Standard loan policy</h3><div class="row">${f('rate','Month 1 interest % per month','number')}${f('rate2','Month 2 % (blank = same as before)','number')}${f('rate3','Months 3–6 %','number')}${f('rate4','After 6 months %','number')}${f('penalty','Extra penal % per month after maturity','number')}${f('ltv','Maximum LTV %','number')}${f('tenure','Default tenure (months)','number')}${f('auctionDays','Auction eligible after (days past maturity)','number')}${f('feeDefault','Default processing fee (₹)','number')}</div></div>
+  <div class="card"><h3 style="margin-top:0">Standard loan policy</h3><div class="row">${f('rate','Month 1 interest % per month','number')}${f('rate2','Month 2 % (blank = same as before)','number')}${f('rate3','Months 3–6 %','number')}${f('rate4','After 6 months %','number')}${f('penalty','Extra penal % per month after maturity','number')}${f('ltv','Maximum LTV %','number')}${f('tenure','Default tenure (months)','number')}${f('auctionDays','Auction eligible after (days past maturity)','number')}<div><label for="s_intMode">Interest is charged by</label><select id="s_intMode"><option value="week" ${(s.intMode||'week')==='week'?'selected':''}>Full weeks (every started week; 4 weeks = 1 month)</option><option value="day" ${s.intMode==='day'?'selected':''}>Exact days (30 days = 1 month)</option></select></div>${''}${f('feeDefault','Default processing fee (₹)','number')}</div></div>
   ${schemesHTML()}<div class="card"><h3 style="margin-top:0">Storage locations</h3><label for="s_locations">One location per line (safe, locker, branch)</label><textarea id="s_locations" rows="4">${esc(s.locations)}</textarea></div>
   <div class="card"><h3 style="margin-top:0">Company &amp; numbering</h3><div class="row">${f('company','Company name')}${f('phone','Phone')}${f('licence','Licence / registration no')}${f('prefix','Loan number prefix')}${f('nextNo','Next loan number','number')}${f('autoLogout','Log out after minutes without use (0 = never)','number')}<div style="grid-column:1/-1"><label for="s_address">Address</label><input id="s_address" value="${esc(s.address)}"></div></div></div>
   <div class="tools"><button onclick="saveSettings()">Save settings</button></div>
@@ -2769,6 +2942,7 @@ function saveSettings(){if(!need('admin'))return;
   const s=db.settings,num=['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','feeDefault','nextNo','autoLogout'];
   ['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','feeDefault','company','phone','licence','prefix','nextNo','autoLogout','address','locations'].forEach(k=>{
     let v=$('#s_'+k).value;if(num.includes(k)){v=parseFloat(v);if(!(v>=0))v=DEF[k]}s[k]=v});
+  s.intMode=$('#s_intMode').value==='day'?'day':'week';
   if(s.ltv>100)s.ltv=100;s.tenure=Math.max(1,Math.round(s.tenure));s.nextNo=Math.max(1,Math.round(s.nextNo));
   save();toast('Settings saved');route();
 }
