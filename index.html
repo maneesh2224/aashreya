@@ -43,7 +43,7 @@ button:hover{filter:brightness(.92)}button:disabled{opacity:.5;cursor:default}
 button.sec{background:var(--card);color:var(--ink);border:1px solid var(--field-b)}button.sec:hover{background:var(--sec-hover);filter:none}
 button.red{background:var(--red)}button.grn{background:var(--grn)}button.sm{padding:5px 9px;font-size:13px}
 .tools{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
-.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}
+.tw{overflow-x:auto}.tw.sb{max-height:calc(100vh - 150px);overflow:auto;overscroll-behavior:contain}.tw.sb thead th{position:sticky;top:0;z-index:1}.vt td{vertical-align:top}.vt td.wr{white-space:normal}table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
 th{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.03em;background:var(--th)}
 td select{min-width:72px}
@@ -1129,7 +1129,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='15-12-2026 20:38';
+const APP_BUILD='15-12-2026 22:27';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1771,6 +1771,113 @@ function hrEntries(){
     const L=[{a:SALARY,dr:sal,cr:0},{a:P.acc||SA('cash'),dr:0,cr:net}];if(adv)L.push({a:STAFFADV,dr:0,cr:adv});E.push({k:'pay:'+P.id,date:P.date,ref:'SAL',narr:'Salaries '+mLabel(P.month),lines:L})}
   return E;
 }
+/* ============ PROFESSIONAL REPORT COPIES: view / print, Excel, PDF ============ */
+// Every report is read from the screen in order (headings, summary boxes, tables), then laid out on a letterhead.
+function repMeta(){const R=REPORTS.find(r=>r[0]===state.rep)||['rep','Report'];
+  const per=R[3]==='period'?'For the period '+dmy(state.from)+' to '+dmy(state.to):R[3]==='asof'?'As on '+dmy(state.asof):'As on '+dmy(today());
+  const extra=R[0]==='ledger'?'Account: '+accName(state.ledAcc||SA('cash')):R[0]==='cashbook'?'Ledger: '+accName(state.cbAcc||SA('cash')):'';
+  const now=new Date(),gen=dmy(today())+' '+String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  return{key:R[0],title:R[1],per,extra,gen,by:curUser?(curUser.name||curUser.username):''}}
+const rpNum=s=>{s=String(s).trim();if(!/^\(?-?[₹\s]*[\d,]+(\.\d+)?\)?%?$/.test(s)||/%$/.test(s))return null;const neg=/^\(|^-/.test(s);const v=parseFloat(s.replace(/[^\d.]/g,''));return isNaN(v)?null:neg?-v:v};
+function repCollect(){
+  const root=$('#repBody');if(!root)return[];const out=[];
+  root.querySelectorAll('h3,h4,.grid,table,.warn').forEach(el=>{
+    if(el.closest('table')&&el.tagName!=='TABLE')return;
+    if(el.matches('h3,h4'))out.push({k:'h',t:el.textContent.trim()});
+    else if(el.matches('.warn'))out.push({k:'w',t:el.textContent.trim()});
+    else if(el.matches('.grid'))out.push({k:'s',items:[...el.querySelectorAll('.stat')].map(s=>[(s.querySelector('span')||{}).textContent||'',(s.querySelector('b')||{}).textContent||''])});
+    else{const head=[...el.querySelectorAll('thead th')].map(th=>({t:th.textContent.trim(),n:th.classList.contains('n')}));
+      const rows=[...el.querySelectorAll('tbody tr')].map(tr=>{const c=[...tr.children].map(td=>({t:td.innerText.replace(/\s*\n\s*/g,' · ').trim(),n:td.classList.contains('n'),b:!!td.querySelector('b')&&td.querySelector('b').textContent.trim()===td.textContent.trim(),span:+td.getAttribute('colspan')||1}));
+        const f=(c[0]&&c[0].t||'')+' '+(c[1]&&c[1].t||'');return{c,tot:/^(total|net |net$|grand|closing|opening|difference|surplus|deficit)/i.test(f.trim())||/(^| )total /i.test(f)||c.length>1&&c.every(x=>x.b||!x.t)}});
+      out.push({k:'t',head,rows})}
+  });return out}
+const RP_CSS=`div.rp{font:12.5px/1.45 "Segoe UI",Arial,Helvetica,sans-serif;color:#1b1b1b;background:#fff}
+div.rp .rph{display:flex;align-items:center;gap:14px;border-bottom:2.5px solid #8a6a12;padding-bottom:10px}
+div.rp .rph img{height:64px;width:64px;object-fit:contain;flex:none}div.rp .co{font-size:21px;font-weight:700;letter-spacing:.05em;color:#5a430a;text-align:left;margin:0}
+div.rp .ad{font-size:11.5px;color:#444}div.rp .tt{text-align:center;margin:14px 0 2px;font-size:16px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#1b1b1b}
+div.rp .pd{text-align:center;color:#444;margin-bottom:14px;font-size:12px}
+div.rp h4{text-align:left;font-size:13px;margin:16px 0 6px;color:#5a430a;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid #d9c99b;padding-bottom:3px}
+div.rp table{width:100%;border-collapse:collapse;margin:0 0 14px;font-size:12px}
+div.rp table th{background:#f3ead3;color:#3d2e07;text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;border:0;border-top:1.5px solid #8a6a12;border-bottom:1.5px solid #8a6a12;padding:6px 8px;white-space:nowrap}
+div.rp table td{padding:5px 8px;border:0;border-bottom:1px solid #e6e1d5;white-space:normal;vertical-align:top;background:transparent;color:#1b1b1b}
+div.rp table tr:nth-child(even) td{background:#fbf9f3}
+div.rp table td.n,div.rp table th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+div.rp table tr.tot td{font-weight:700;background:#fff;border-top:1.5px solid #333;border-bottom:3px double #333}
+div.rp .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:0 0 14px}
+div.rp .kv div{border:1px solid #e0d6bc;border-left:3px solid #8a6a12;padding:6px 9px;border-radius:3px}div.rp .kv span{display:block;font-size:10.5px;color:#555;text-transform:uppercase;letter-spacing:.04em}div.rp .kv b{font-size:14px}
+div.rp .wn{border:1px solid #e0b252;background:#fff8e6;padding:6px 9px;margin-bottom:12px}
+div.rp .sg{display:flex;justify-content:space-between;gap:20px;margin-top:46px}div.rp .sg div{flex:1;border-top:1px solid #333;padding-top:4px;text-align:center;font-size:11.5px}
+div.rp .ft{margin-top:18px;border-top:1px solid #ccc;padding-top:5px;font-size:10.5px;color:#666;display:flex;justify-content:space-between}
+@media print{div.rp table tr{page-break-inside:avoid}div.rp thead{display:table-header-group}}`;
+function repHTML(B,m,wide){const s=db.settings,lg=blob(s.logo);
+  const tb=t=>`<table><thead><tr>${t.head.map(h=>`<th${h.n?' class="n"':''}>${esc(h.t)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr${r.tot?' class="tot"':''}>${r.c.map(c=>`<td${c.n?' class="n"':''}${c.span>1?` colspan="${c.span}"`:''}>${esc(c.t)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  return`<style>${RP_CSS}${wide?'@page{size:A4 landscape;margin:10mm}':''}</style><div class="rp">
+  <div class="rph">${lg?`<img src="${lg}" alt="">`:''}<div><div class="co">${esc(s.company||'')}</div><div class="ad">${esc(s.address||'')}${s.phone?' · Ph: '+esc(s.phone):''}${s.licence?' · Licence: '+esc(s.licence):''}</div></div></div>
+  <div class="tt">${esc(m.title)}</div><div class="pd">${esc(m.per)}${m.extra?' · '+esc(m.extra):''}</div>
+  ${B.map(b=>b.k==='h'?`<h4>${esc(b.t)}</h4>`:b.k==='w'?`<div class="wn">${esc(b.t)}</div>`:b.k==='s'?`<div class="kv">${b.items.map(i=>`<div><span>${esc(i[0])}</span><b>${esc(i[1])}</b></div>`).join('')}</div>`:tb(b)).join('')}
+  <div class="sg"><div>Prepared by</div><div>Checked by</div><div>Authorised signatory</div></div>
+  <div class="ft"><span>Printed on ${esc(m.gen)}${m.by?' by '+esc(m.by):''}</span><span>${esc(s.company||'')} · ${esc(m.title)}</span></div></div>`}
+function repWide(B){return B.some(b=>b.k==='t'&&b.head.length>6)}
+function printRep(){const m=repMeta(),B=repCollect(),wide=repWide(B),h=repHTML(B,m,wide);curDoc={h,fname:m.key+'-'+today()+'.html'};
+  openModal(`<div class="tools" style="margin-top:0"><button onclick="printNow()">🖨 Print</button><button class="sec" onclick="repExcel()">Excel</button><button class="sec" onclick="repPDF()">PDF</button><button class="sec" onclick="saveDoc()">Save as web page</button><button class="sec" onclick="closeModal()">Close</button></div>
+  <div class="docbox" style="font:inherit;padding:18px;${wide?'max-width:1100px':''}">${h}</div>`);
+  const mb=$('#modalBox');if(mb&&wide)mb.style.maxWidth='1150px'}
+async function repExcel(){
+  if(!dlNS){toast('Downloads are not available in this view');return}
+  let X;try{X=await loadXLSX()}catch(e){toast('Could not load the Excel tool. Check your internet connection and try again.');return}
+  const m=repMeta(),B=repCollect(),s=db.settings,A=[],num=[];let w=2;
+  const push=r=>{A.push(r);w=Math.max(w,r.length)};
+  push([s.company||'']);push([[s.address,s.phone?'Ph: '+s.phone:''].filter(Boolean).join(' · ')]);push([m.title.toUpperCase()]);push([m.per+(m.extra?' · '+m.extra:'')]);push([]);
+  for(const b of B){
+    if(b.k==='h'){push([]);push([b.t.toUpperCase()])}
+    else if(b.k==='w')push([b.t]);
+    else if(b.k==='s'){for(const i of b.items){const v=rpNum(i[1]);push([i[0],v==null?i[1]:v]);if(v!=null)num.push([A.length-1,1])}push([])}
+    else{push(b.head.map(h=>h.t));for(const r of b.rows){const row=[];r.c.forEach(c=>{const v=c.n||rpNum(c.t)!=null&&/[\d],?\d{2,3}\.\d\d$/.test(c.t)?rpNum(c.t):null;if(v!=null)num.push([A.length,row.length]);row.push(v!=null?v:c.t);for(let k=1;k<c.span;k++)row.push('')});push(row)}push([])}
+  }
+  push([]);push(['Printed on '+m.gen+(m.by?' by '+m.by:'')]);
+  const ws=X.utils.aoa_to_sheet(A);for(const [r,c] of num){const a=X.utils.encode_cell({r,c});if(ws[a]&&ws[a].t==='n')ws[a].z='#,##0.00'}
+  const cw=[];A.forEach((r,i)=>{if(i<4)return;r.forEach((v,j)=>{const l=String(v==null?'':typeof v==='number'?v.toFixed(2):v).length;cw[j]=Math.min(60,Math.max(cw[j]||8,l+2))})});ws['!cols']=cw.map(x=>({wch:x||10}));
+  ws['!merges']=[0,1,2,3].map(r=>({s:{r,c:0},e:{r,c:Math.max(1,w-1)}}));
+  const wb=X.utils.book_new();X.utils.book_append_sheet(wb,ws,m.title.replace(/[\\\/?*\[\]:]/g,' ').slice(0,31));
+  await download(m.key+'-'+today()+'.xlsx',new Blob([X.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+}
+let pdfP=null;
+function loadPDF(){return pdfP||(pdfP=(async()=>{
+  const one=async L=>{for(const src of L){try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)});return}catch(e){}}throw new Error('load')};
+  if(!(window.jspdf&&window.jspdf.jsPDF))await one(['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js','jspdf.umd.min.js']);
+  const J=window.jspdf.jsPDF;if(!J.API.autoTable)await one(['https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js','jspdf.plugin.autotable.min.js']);
+  return J})().catch(e=>{pdfP=null;throw e}))}
+async function repPDF(){
+  if(!dlNS){toast('Downloads are not available in this view');return}
+  toast('Preparing the PDF…');let J;try{J=await loadPDF()}catch(e){toast('Could not load the PDF tool. Check your internet connection and try again.');return}
+  const m=repMeta(),B=repCollect(),s=db.settings,wide=repWide(B),doc=new J({orientation:wide?'landscape':'portrait',unit:'mm',format:'a4'});
+  const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),M=12,T=x=>String(x==null?'':x).replace(/₹\s?/g,'Rs. ').replace(/[–—]/g,'-').replace(/[^\x00-\xFF]/g,'');
+  const GOLD=[138,106,18],INK=[27,27,27];let y=M;
+  let logo=null;try{const u=blob(s.logo);if(u)logo=await urlToData(u)}catch(e){}
+  if(logo){try{doc.addImage(logo,'JPEG',M,y,20,20)}catch(e){try{doc.addImage(logo,'PNG',M,y,20,20)}catch(e2){logo=null}}}
+  const x0=logo?M+24:M;doc.setFont('helvetica','bold');doc.setFontSize(17);doc.setTextColor(90,67,10);doc.text(T(s.company||''),x0,y+8);
+  doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(70);doc.text(doc.splitTextToSize(T([s.address,s.phone?'Ph: '+s.phone:'',s.licence?'Licence: '+s.licence:''].filter(Boolean).join(' · ')),W-x0-M),x0,y+14);
+  y+=23;doc.setDrawColor(...GOLD);doc.setLineWidth(.8);doc.line(M,y,W-M,y);y+=8;
+  doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(...INK);doc.text(T(m.title.toUpperCase()),W/2,y,{align:'center'});y+=5.5;
+  doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.setTextColor(70);doc.text(T(m.per+(m.extra?' · '+m.extra:'')),W/2,y,{align:'center'});y+=7;
+  const need=h=>{if(y+h>H-18){doc.addPage();y=M+4}};
+  for(const b of B){
+    if(b.k==='h'){need(14);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(90,67,10);doc.text(T(b.t.toUpperCase()),M,y+3);doc.setDrawColor(217,201,155);doc.setLineWidth(.3);doc.line(M,y+4.5,W-M,y+4.5);y+=8}
+    else if(b.k==='w'){doc.setFontSize(9);doc.setTextColor(140,90,0);const L=doc.splitTextToSize(T(b.t),W-2*M);need(L.length*4.5);doc.text(L,M,y+3);y+=L.length*4.5+3}
+    else if(b.k==='s'){const n=Math.min(4,b.items.length),cw=(W-2*M-(n-1)*3)/n;doc.setFont('helvetica','normal');doc.setFontSize(7.2);const LB=b.items.map(it=>doc.splitTextToSize(T(it[0]).toUpperCase(),cw-5).slice(0,2)),bh=LB.some(l=>l.length>1)?15.5:12.5;
+      b.items.forEach((it,i)=>{const c=i%n;if(c===0){if(i)y+=bh+3;need(bh+3)}const x=M+c*(cw+3);doc.setDrawColor(224,214,188);doc.setLineWidth(.3);doc.rect(x,y,cw,bh);doc.setFillColor(...GOLD);doc.rect(x,y,.9,bh,'F');doc.setFont('helvetica','normal');doc.setFontSize(7.2);doc.setTextColor(90);doc.text(LB[i],x+3,y+4.2);doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.setTextColor(...INK);doc.text(T(it[1]),x+3,y+bh-2.6)});y+=bh+7}
+    else{const nums=b.head.map(h=>h.n);
+      doc.autoTable({startY:y,margin:{left:M,right:M,bottom:16},head:[b.head.map(h=>T(h.t))],body:b.rows.map(r=>r.c.map(c=>({content:T(c.t),colSpan:c.span,styles:{halign:c.n?'right':'left'}}))),
+        theme:'plain',styles:{font:'helvetica',fontSize:8.6,cellPadding:{top:1.6,bottom:1.6,left:2,right:2},textColor:INK,lineColor:[230,225,213],lineWidth:{bottom:.2}},
+        headStyles:{fillColor:[243,234,211],textColor:[61,46,7],fontStyle:'bold',fontSize:7.8,lineColor:GOLD,lineWidth:{top:.5,bottom:.5}},
+        alternateRowStyles:{fillColor:[251,249,243]},
+        didParseCell:d=>{if(d.section==='head'&&nums[d.column.index])d.cell.styles.halign='right';if(d.section==='body'&&b.rows[d.row.index]&&b.rows[d.row.index].tot){d.cell.styles.fontStyle='bold';d.cell.styles.fillColor=[255,255,255];d.cell.styles.lineColor=[40,40,40];d.cell.styles.lineWidth={top:.4,bottom:.7}}}});
+      y=doc.lastAutoTable.finalY+6}
+  }
+  need(28);y=Math.max(y+14,y);const sw=(W-2*M-20)/3;['Prepared by','Checked by','Authorised signatory'].forEach((l,i)=>{const x=M+i*(sw+10);doc.setDrawColor(60);doc.setLineWidth(.3);doc.line(x,y,x+sw,y);doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(60);doc.text(l,x+sw/2,y+4,{align:'center'})});
+  const P=doc.getNumberOfPages();for(let i=1;i<=P;i++){doc.setPage(i);doc.setDrawColor(200);doc.setLineWidth(.2);doc.line(M,H-11,W-M,H-11);doc.setFontSize(7.5);doc.setTextColor(110);doc.text(T('Printed on '+m.gen+(m.by?' by '+m.by:'')),M,H-7);doc.text(T((s.company||'')+' · '+m.title),W/2,H-7,{align:'center'});doc.text('Page '+i+' of '+P,W-M,H-7,{align:'right'})}
+  await download(m.key+'-'+today()+'.pdf',doc.output('blob'));
+}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -1919,6 +2026,7 @@ function dash(){
   const td=today();
   let colIn=0;db.loans.forEach(l=>l.txns.forEach(t=>{if(t.date===td&&['payment','renew','close','auction','fee'].includes(t.type))colIn+=t.amount}));
   const soon=act.filter(l=>!isOverdue(l)&&days(td,l.maturity)<=7).sort((a,b)=>a.maturity.localeCompare(b.maturity));
+  const fm=firstMonthDue(td,state.fmDays||5);
   return`<h2>Dashboard</h2>${goldRateCard()}${backupReminder()}
   ${db.settings.gold24>0?'':`<div class="warn"><b>Set today's gold rate first.</b> Open <a href="#setup">Settings</a> and enter the 24K gold rate per gram so loan values can be calculated.</div>`}
   <div class="grid">
@@ -1930,14 +2038,31 @@ function dash(){
    <div class="stat"><span>Collected today</span><b>${money(colIn)}</b></div>
    <div class="stat"><span>Packets not verified</span><b>${act.filter(l=>((l.packet||{}).ver||'pending')!=='verified').length}</b></div>
   </div>
+  <h3>First month interest due within ${state.fmDays||5} days (${fm.length})</h3>${firstMonthTable(fm)}
   <h3>Overdue (${od.length})</h3>${loanTable(od.sort((a,b)=>a.maturity.localeCompare(b.maturity)).slice(0,10))}
   <h3>Maturing within 7 days (${soon.length})</h3>${loanTable(soon)}`;
 }
 
+// Loans that complete their first month (day 30 from the loan date) in the next few days and have paid no interest yet.
+function firstMonthDue(td,n){const out=[];for(const l of db.loans){if(!live(l))continue;
+  if(l.cycN||(l.txns||[]).some(t=>['payment','renew','close','auction','writeoff'].includes(t.type)))continue;
+  const due=addDays(l.date,30),left=days(td,due);if(left<0||left>n)continue;out.push({l,due,left})}
+  return out.sort((a,b)=>a.due.localeCompare(b.due)||String(a.l.no).localeCompare(b.l.no))}
+function waNum(p){let d=String(p||'').replace(/\D/g,'');if(d.length===10)d='91'+d;else if(d.length===11&&d[0]==='0')d='91'+d.slice(1);return d.length>=11?d:''}
+function firstMonthTable(L){
+  const sel=`<select aria-label="Days ahead" style="width:auto;display:inline-block;padding:3px 6px;margin-left:6px" onchange="state.fmDays=+this.value;refresh()">${[3,5,7,10,15].map(n=>`<option value="${n}" ${n===(state.fmDays||5)?'selected':''}>next ${n} days</option>`).join('')}</select>`;
+  if(!L.length)return`<div class="card" style="color:var(--mut)">No loan completes its first month in the next ${state.fmDays||5} days. ${sel}</div>`;
+  const co=esc(db.settings.company||'AASHREYA FINANCE');
+  return`<div style="margin:-4px 0 6px;color:var(--mut);font-size:13px">Loans with no interest paid yet. The first month ends on day 30; from day 31 the interest of the 2nd month starts. ${sel}</div>
+  <div class="card tw${L.length>12?' sb':''}"><table><thead><tr><th>Due on</th><th>Loan no</th><th>Customer</th><th class="n">Principal</th><th class="n">1st month interest</th><th>Contact</th></tr></thead><tbody>${L.map(({l,due,left})=>{const c=getCust(l.custId)||{},iv=r2(dues(l,due).charges),w=waNum(c.phone),
+    msg=encodeURIComponent(`Dear ${c.name||'customer'}, the first month interest of your gold loan ${l.no} (₹${fmt(l.principal)}) at ${db.settings.company||'AASHREYA FINANCE'} is due on ${dmy(due)}. Amount: ₹${fmt(iv)}. Please pay on or before that date. Thank you.`);
+    return`<tr class="click" onclick="viewLoan('${esc(l.id)}')"><td><b>${dmy(due)}</b><br><small style="color:${left<=1?'var(--red)':'var(--mut)'}">${left===0?'Today':left===1?'Tomorrow':'in '+left+' days'}</small></td><td><b>${esc(l.no)}</b><br><small style="color:var(--mut)">${dmy(l.date)}</small></td><td>${esc(c.name||'')}</td><td class="n">${fmt(l.principal)}</td><td class="n"><b>${fmt(iv)}</b></td>
+    <td onclick="event.stopPropagation()">${c.phone?`<a href="tel:${esc(String(c.phone).replace(/[^\d+]/g,''))}">📞 ${esc(c.phone)}</a>${w?` &nbsp;<a href="https://wa.me/${w}?text=${msg}" target="_blank" rel="noopener">WhatsApp</a>`:''}`:'<small style="color:var(--mut)">No phone</small>'}</td></tr>`}).join('')}</tbody></table></div>`}
+
 /* ============ LOANS ============ */
 function loanTable(list){
   if(!list.length)return'<div class="card" style="color:var(--mut)">Nothing to show.</div>';
-  return`<div class="card tw"><table><thead><tr><th>Loan no</th><th>Customer</th><th>Date</th><th class="n">Principal</th><th class="n">Total payable</th><th>Maturity</th><th>Status</th></tr></thead><tbody>${
+  return`<div class="card tw${list.length>12?' sb':''}"><table><thead><tr><th>Loan no</th><th>Customer</th><th>Date</th><th class="n">Principal</th><th class="n">Total payable</th><th>Maturity</th><th>Status</th></tr></thead><tbody>${
    list.map(l=>{const c=getCust(l.custId)||{};const d=dues(l);return`<tr class="click" onclick="viewLoan('${esc(l.id)}')"><td><b>${esc(l.no)}</b></td><td>${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}${esc(c.name)}<br><small style="color:var(--mut)">${esc(c.phone)}</small></td><td>${dmy(l.date)}</td><td class="n">${fmt(l.principal0)}</td><td class="n">${live(l)?fmt(d.total):'-'}</td><td>${dmy(l.maturity)}</td><td>${badge(l)}</td></tr>`}).join('')
   }</tbody></table></div>`;
 }
@@ -2619,24 +2744,26 @@ function allVouchers(){ // manual vouchers plus every loan and repledge entry, n
   db.loans.forEach(l=>{const c=getCust(l.custId)||{};l.txns.forEach((t,i)=>{const a=t.type==='writeoff'?'—':accName(t.acc||SA('cash'));V.push({k:'l',id:l.id,tid:t.id,date:t.date,no:l.no+'/'+(i+1),type:'Loan '+t.type,acc:esc(a),txt:a,narr:(c.name||'')+(t.note?' — '+t.note:'')+(t.by?' · by '+t.by:''),amt:t.amount})})});
   db.repledges.forEach(r=>(r.txns||[]).forEach((t,i)=>{const a=accName(t.acc||SA('cash'));V.push({k:'r',id:r.id,tid:t.id,date:t.date,no:'RP/'+(i+1),type:'Repledge '+t.type,acc:esc(a),txt:a,narr:r.lender+(t.note?' — '+t.note:''),amt:t.amount})}));
   const td=today();db.prepaids.forEach(q=>{V.push({k:'pp',id:q.id,date:q.paid,no:'PP',type:'Prepaid payment',acc:esc(accName(PP))+' Dr<br>'+esc(q.src===AP?accName(AP)+' — '+partyName(q.p):accName(q.src))+' Cr',txt:q.name,narr:q.name,amt:+q.amount||0});ppSchedule(q).forEach((x,k,arr)=>{if(x.date<=td)V.push({k:'pp',id:q.id,date:x.date,no:'PP',type:'Prepaid to expense',acc:esc(accName(q.exp))+' Dr<br>'+esc(accName(PP))+' Cr',txt:q.name,narr:`${q.name}: month ${k+1} of ${arr.length}`,amt:x.amt})})});
+  const td2=today(),AL=ls=>ls.map(x=>esc(accName(x.a))+(x.dr?' Dr':' Cr')).join('<br>'),AM=ls=>r2(ls.reduce((s,x)=>s+(+x.dr||0),0));
+  for(const e of faEntries())if(e.date<=td2){const id=e.k.split(':')[1];V.push({k:'fa',id,date:e.date,no:e.ref||'FA',type:e.k.startsWith('fad:')?'Depreciation':e.k.startsWith('fax:')?'Asset sale / write-off':'Fixed asset',acc:AL(e.lines),txt:e.narr,narr:e.narr,amt:AM(e.lines),att:(maps.fixedassets.get(id)||{}).att})}
+  if(can('payroll'))for(const e of hrEntries()){const id=e.k.slice(e.k.indexOf(':')+1);V.push({k:'hr',id,date:e.date,no:e.ref,type:e.ref==='SAL'?'Salary':'Staff advance',acc:AL(e.lines),txt:e.narr,narr:e.narr,amt:AM(e.lines)})}
   return V.sort((a,b)=>b.date.localeCompare(a.date)||String(b.no).localeCompare(a.no));
 }
 function vouchHTML(){
   const f=state.vF||'all';
   return`<div class="tools">${Object.keys(VT).map(k=>`<button class="${k==='journal'?'sec':''}" onclick="newVoucher('${k}')">+ ${VT[k][1]}</button>`).join('')}</div>
   <p style="color:var(--mut);margin-top:0">Every voucher can be edited. Manual vouchers can be changed completely. Loan and repledge entries are posted automatically from the loan: you can change their cash / bank ledger and note, and undo the latest entry on a loan to record it again.</p>
-  <div class="row"><div><label for="vF">Show</label><select id="vF" onchange="state.vF=this.value;$('#vBody').innerHTML=vouchTable()">${[['all','All vouchers'],['m','Manual vouchers'],['l','Loan entries'],['r','Repledge entries'],['pp','Prepaid entries']].map(o=>`<option value="${o[0]}" ${f===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>
+  <div class="row"><div><label for="vF">Show</label><select id="vF" onchange="state.vF=this.value;$('#vBody').innerHTML=vouchTable()">${[['all','All vouchers'],['m','Manual vouchers'],['l','Loan entries'],['r','Repledge entries'],['pp','Prepaid entries'],['fa','Fixed assets & depreciation'],['hr','Salary & staff advances']].map(o=>`<option value="${o[0]}" ${f===o[0]?'selected':''}>${o[1]}</option>`).join('')}</select></div>
   <div><label for="vQ">Search</label><input id="vQ" value="${esc(state.vQ||'')}" placeholder="Number, name, account" oninput="state.vQ=this.value;$('#vBody').innerHTML=vouchTable()"></div></div>
   <div id="vBody" style="margin-top:12px">${vouchTable()}</div>`;
 }
 function vouchTable(){
   const f=state.vF||'all',q=(state.vQ||'').toLowerCase();
   const L=allVouchers().filter(v=>(f==='all'||v.k===f)&&(!q||(v.no+' '+v.type+' '+v.narr+' '+v.txt).toLowerCase().includes(q)));
-  return`<div class="card tw"><table><thead><tr><th>Date</th><th>No</th><th>Type</th><th>Ledger / accounts</th><th>Narration</th><th class="n">Amount</th><th></th></tr></thead><tbody>${
-  L.slice(0,300).map(v=>`<tr><td>${dmy(v.date)}</td><td>${esc(v.no)}</td><td>${esc(v.type)}</td><td>${v.acc}</td><td style="white-space:normal;min-width:160px">${esc(v.narr)}${(()=>{const x=v.k==='m'?maps.vouchers.get(v.id):v.k==='pp'?maps.prepaids.get(v.id):null;return x&&x.att&&x.att.length?'<br><small>'+attLinks(x.att)+'</small>':''})()}</td><td class="n">${fmt(v.amt)}</td><td>
-   <button class="sm" onclick="editEntry('${v.k}','${esc(v.id)}','${esc(v.tid||'')}')">Edit</button>${v.k==='m'?` <button class="sec sm" onclick="printVoucher('${esc(v.id)}')">Show</button> <button class="red sm" onclick="delVoucher('${esc(v.id)}')">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" style="color:var(--mut)">No vouchers match.</td></tr>'}</tbody></table></div>${L.length>300?`<small style="color:var(--mut)">Showing the newest 300 of ${L.length}. Use search to find older ones.</small>`:''}`;
+  return`<div class="card tw sb vt"><table><thead><tr><th>Date</th><th>No / type</th><th class="n">Amount</th><th></th><th>Ledger / accounts</th><th>Narration</th></tr></thead><tbody>${
+  L.slice(0,300).map(v=>`<tr><td>${dmy(v.date)}</td><td class="wr" style="min-width:110px"><b>${esc(v.no)}</b><br><small style="color:var(--mut)">${esc(v.type)}</small></td><td class="n"><b>${fmt(v.amt)}</b></td><td style="white-space:nowrap"><button class="sm" onclick="editEntry('${v.k}','${esc(v.id)}','${esc(v.tid||'')}')">Edit</button>${v.k==='m'?` <button class="sec sm" onclick="printVoucher('${esc(v.id)}')">Show</button> <button class="red sm" onclick="delVoucher('${esc(v.id)}')">✕</button>`:''}</td><td class="wr" style="min-width:170px;font-size:13px">${v.acc}</td><td class="wr" style="min-width:160px">${esc(v.narr)}${(()=>{const x=v.k==='m'?maps.vouchers.get(v.id):v.k==='pp'?maps.prepaids.get(v.id):v.k==='fa'?maps.fixedassets.get(v.id):null;return x&&x.att&&x.att.length?'<br><small>'+attLinks(x.att)+'</small>':''})()}</td></tr>`).join('')||'<tr><td colspan="6" style="color:var(--mut)">No vouchers match.</td></tr>'}</tbody></table></div>${L.length>300?`<small style="color:var(--mut)">Showing the newest 300 of ${L.length}. Use search to find older ones.</small>`:''}`;
 }
-function editEntry(k,id,tid){if(k==='pp')return editPrepaid(id);if(k==='m'){const v=maps.vouchers.get(id);if(v)newVoucher(v.type,id)}else if(k==='l')editLoanTxn(id,tid);else editRpTxn(id,tid)}
+function editEntry(k,id,tid){if(k==='pp')return editPrepaid(id);if(k==='fa')return editFA(id);if(k==='hr'){state.hrTab=id.length===7?'pay':'adv';if(id.length===7)state.payM=id;location.hash='hr';return route()}if(k==='m'){const v=maps.vouchers.get(id);if(v)newVoucher(v.type,id)}else if(k==='l')editLoanTxn(id,tid);else editRpTxn(id,tid)}
 const isCBAcc=id=>{const a=accts().find(y=>y.id===id);return!!a&&(a.kind==='cash'||a.kind==='bank')};
 function newVoucher(type,id){if(!need('accounts'))return;
   const v=id?maps.vouchers.get(id):null;if(id&&!v)return;
@@ -2996,9 +3123,8 @@ function reports(){
   try{body=REP[R[0]]()}catch(e){body=`<div class="warn">Could not build this report: ${esc(e.message)}</div>`}
   return`<h2>Reports</h2>${grp('mgmt','Management reports')}${grp('fin','Financial reports')}<div class="card">${par}</div>
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:8px 0">${R[1]}${R[3]==='period'?` · ${dmy(state.from)} to ${dmy(state.to)}`:R[3]==='asof'?` · as on ${dmy(state.asof)}`:''}</h3>
-  <div class="tools" style="margin:0"><button class="sec sm" onclick="exportRep()">Export CSV</button><button class="sec sm" onclick="printRep()">Show printable copy</button></div></div>${body}`;
+  <div class="tools" style="margin:0"><button class="sm" onclick="printRep()">🖨 View / Print</button><button class="sec sm" onclick="repExcel()">Excel</button><button class="sec sm" onclick="repPDF()">PDF</button><button class="sec sm" onclick="exportRep()">CSV</button></div></div><div id="repBody">${body}</div>`;
 }
-function printRep(){const R=REPORTS.find(r=>r[0]===state.rep);const h=[...document.querySelectorAll('#view .card.tw table, #view .grid')].map(x=>x.outerHTML.replace(/class="[^"]*"/g,'')).join('<br>');showDoc(`${head()}<h3>${esc(R[1])}</h3><p style="text-align:center">${R[3]==='period'?dmy(state.from)+' to '+dmy(state.to):'As on '+dmy(R[3]==='asof'?state.asof:today())}</p>${h}`,R[0]+'-'+today()+'.html')}
 
 /* ---- management ---- */
 function portfolioFor(F,T){
