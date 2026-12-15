@@ -60,6 +60,7 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 .lab{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
 .box{background:var(--card);border-radius:12px;max-width:820px;width:100%;padding:16px;margin:auto;min-width:0}
 .box.small{max-width:420px}
+#waBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(130px + env(safe-area-inset-bottom,0px));background:var(--card,#fff);color:var(--ink,#111);border:2px solid #25d366;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:8px 10px;border-radius:10px;display:none;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;z-index:98;max-width:94vw;font-size:14px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--toast-bg);color:var(--toast-fg);padding:9px 16px;border-radius:8px;display:none;z-index:99;max-width:90vw}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 14px}.kv div span{display:block;font-size:12px;color:var(--mut)}
 .thumb{height:100px;border-radius:6px;border:1px solid var(--line);display:block;margin-bottom:4px;max-width:100%}
@@ -81,7 +82,7 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 <div id="modal"><div class="box" id="modalBox"></div></div>
 <div id="cmodal"></div>
 <div id="camModal"></div>
-<div id="toast"></div>
+<div id="toast"></div><div id="waBar"></div>
 
 <script>
 /* ============ DATA (shared database) ============ */
@@ -135,9 +136,9 @@ function csv(rows){return '﻿'+rows.map(r=>r.map(v=>{v=String(v==null?'':v);ret
 /* ---- printable documents: the viewer cannot print, so we preview here and save a self-contained file that prints itself ---- */
 let curDoc=null;
 const docCss='body{font:14px/1.5 Georgia,serif;color:#000;margin:0;padding:16px}.doc{max-width:720px;margin:auto}h2,h3{text-align:center;margin:2px}table{border-collapse:collapse}table td,table th{border:1px solid #444;padding:4px 6px}img{max-width:100%}@page{size:A4;margin:12mm}';
-function showDoc(h,fname){
-  curDoc={h,fname};
-  openModal(`<div class="docbox">${h}</div><div class="tools"><button onclick="printNow()">Print</button><button class="sec" onclick="saveDoc()">Save as file</button><button class="sec" onclick="closeModal()">Close</button></div>`);
+function showDoc(h,fname,wa){
+  curDoc={h,fname,wa};
+  openModal(`${wa?`<div class="tools" style="margin-top:0"><button style="background:#25d366;color:#fff" onclick="waOpen()">📲 Send on WhatsApp</button></div><div id="waBox"></div>`:''}<div class="docbox">${h}</div><div class="tools">${wa?`<button style="background:#25d366;color:#fff" onclick="waOpen();$('#waBox').scrollIntoView({block:'nearest'})">📲 WhatsApp</button>`:''}<button onclick="printNow()">Print</button><button class="sec" onclick="saveDoc()">Save as file</button><button class="sec" onclick="closeModal()">Close</button></div>`);
 }
 function imgToData(u){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>{try{const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);res(c.toDataURL('image/jpeg',.85))}catch(e){rej(e)}};im.onerror=rej;im.src=u})}
 async function urlToData(u){
@@ -1129,7 +1130,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='15-12-2026 22:27';
+const APP_BUILD='15-12-2026 23:05';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1878,6 +1879,93 @@ async function repPDF(){
   const P=doc.getNumberOfPages();for(let i=1;i<=P;i++){doc.setPage(i);doc.setDrawColor(200);doc.setLineWidth(.2);doc.line(M,H-11,W-M,H-11);doc.setFontSize(7.5);doc.setTextColor(110);doc.text(T('Printed on '+m.gen+(m.by?' by '+m.by:'')),M,H-7);doc.text(T((s.company||'')+' · '+m.title),W/2,H-7,{align:'center'});doc.text('Page '+i+' of '+P,W-M,H-7,{align:'right'})}
   await download(m.key+'-'+today()+'.pdf',doc.output('blob'));
 }
+/* ============ WHATSAPP: pledge card and payment receipts to the customer ============ */
+// A phone (or a PC with WhatsApp installed) can share the PDF itself through the share menu: choose WhatsApp, then the
+// customer. A browser that cannot share files saves the PDF and opens the customer's WhatsApp chat with the message,
+// so the PDF can be attached there. The text message alone always goes straight to the customer's number.
+const fmtR=v=>'₹'+fmt(v);
+function waFooter(){const co=db.settings.company||'AASHREYA FINANCE';return{en:`Thank you for choosing ${co}. We value your trust!\nNote: This is an automatically generated message.`,ml:`${co}-നെ വിശ്വസിച്ച് തിരഞ്ഞെടുക്കുന്നതിന് നന്ദി. താങ്കളുടെ വിശ്വാസത്തെ ഞങ്ങൾ വിലമതിക്കുന്നു!\nഅറിയിപ്പ്: ഇത് സിസ്റ്റം മുഖേന സ്വയമേവ അയയ്ക്കുന്ന സന്ദേശമാണ്.`}}
+function ticketMsg(l){const co=db.settings.company||'AASHREYA FINANCE',f=waFooter();
+  return`Dear Sir / Madam,
+Greetings from ${co}!
+Your Gold Loan ${l.no} for ${fmtR(l.principal)} has been issued on ${dmy(l.date)} against ${fmt(l.netWt)} g of gold. Your pledge card is attached; please keep it safely and bring it when you pay or take back your gold.
+The first month's interest is due on ${dmy(addDays(l.date,30))}. Loan maturity date: ${dmy(l.maturity)}.
+${f.en}
+
+പ്രിയ ഉപഭോക്താവേ,
+${co}-ന്റെ ഹൃദയം നിറഞ്ഞ ആശംസകൾ!
+താങ്കളുടെ ${fmt(l.netWt)} ഗ്രാം സ്വർണ്ണത്തിന്മേൽ ${fmtR(l.principal)}-ന്റെ ഗോൾഡ് ലോൺ ${l.no}, ${dmy(l.date)}-ന് അനുവദിച്ചിരിക്കുന്നു. പണയ കാർഡ് ഇതോടൊപ്പം ചേർക്കുന്നു; ദയവായി ഇത് സൂക്ഷിച്ചുവെക്കുകയും പണം അടയ്ക്കുമ്പോഴും സ്വർണ്ണം തിരികെ എടുക്കുമ്പോഴും കൊണ്ടുവരികയും ചെയ്യുക.
+ആദ്യ മാസത്തെ പലിശ ${dmy(addDays(l.date,30))}-ന് അടയ്‌ക്കേണ്ടതാണ്. വായ്പ കാലാവധി തീരുന്ന തീയതി: ${dmy(l.maturity)}.
+${f.ml}`}
+function receiptMsg(l,t){const co=db.settings.company||'AASHREYA FINANCE',f=waFooter();
+  const out=t.type==='close'?0:r2(l.txns.filter(x=>x.date<=t.date).reduce((p,x)=>p+(x.type==='issue'||x.type==='topup'?x.amount:-(x.prin||0)),0));
+  if(t.type==='topup')return`Dear Sir / Madam,
+Greetings from ${co}!
+An additional amount of ${fmtR(t.amount)} has been paid to you on ${dmy(t.date)} on your Gold Loan ${l.no}. Total loan amount now: ${fmtR(out)}.
+${f.en}
+
+പ്രിയ ഉപഭോക്താവേ,
+${co}-ന്റെ ഹൃദയം നിറഞ്ഞ ആശംസകൾ!
+താങ്കളുടെ ഗോൾഡ് ലോൺ ${l.no}-ൽ ${dmy(t.date)}-ന് ${fmtR(t.amount)} അധിക തുക നൽകിയിരിക്കുന്നു. ഇപ്പോഴത്തെ ആകെ വായ്പ തുക: ${fmtR(out)}.
+${f.ml}`;
+  const parts=[+t.int?'Interest: '+fmtR(t.int):'',+t.pen?'Penal interest: '+fmtR(t.pen):'',+t.prin?'Principal: '+fmtR(t.prin):''].filter(Boolean).join(', ');
+  const partsM=[+t.int?'പലിശ: '+fmtR(t.int):'',+t.pen?'പിഴ പലിശ: '+fmtR(t.pen):'',+t.prin?'മുതൽ: '+fmtR(t.prin):''].filter(Boolean).join(', ');
+  const close=t.type==='close';
+  return`Dear Sir / Madam,
+Greetings from ${co}!
+We have received ${fmtR(t.amount)} on ${dmy(t.date)} towards your Gold Loan ${l.no}${parts?' ('+parts+')':''}.
+${close?'Your loan is now fully settled and closed, and the pledged gold has been returned to you.':`Principal outstanding: ${fmtR(out)}.`}
+${f.en}
+
+പ്രിയ ഉപഭോക്താവേ,
+${co}-ന്റെ ഹൃദയം നിറഞ്ഞ ആശംസകൾ!
+താങ്കളുടെ ഗോൾഡ് ലോൺ ${l.no}-ലേക്ക് ${dmy(t.date)}-ന് ${fmtR(t.amount)} ലഭിച്ചിരിക്കുന്നു${partsM?' ('+partsM+')':''}.
+${close?'താങ്കളുടെ വായ്പ പൂർണ്ണമായും അടച്ചുതീർത്ത് അവസാനിപ്പിച്ചു; പണയം വെച്ച സ്വർണ്ണം തിരികെ നൽകിയിരിക്കുന്നു.':`ബാക്കിയുള്ള വായ്പ തുക (മുതൽ): ${fmtR(out)}.`}
+${f.ml}`}
+/* the PDF of the document on screen */
+let h2cP=null;
+function loadH2C(){return h2cP||(h2cP=(async()=>{if(window.html2canvas)return window.html2canvas;
+  for(const src of ['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js','html2canvas.min.js']){
+    try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)});if(window.html2canvas)return window.html2canvas}catch(e){}}
+  throw new Error('load')})().catch(e=>{h2cP=null;throw e}))}
+async function docPDF(h){
+  const [H2C,J]=await Promise.all([loadH2C(),loadPDF()]);
+  const box=document.createElement('div');box.className='docbox';box.style.cssText='position:fixed;left:-10000px;top:0;width:760px;background:#fff;padding:18px;border-radius:0';box.innerHTML=h;document.body.appendChild(box);
+  try{await Promise.all([...box.querySelectorAll('img')].map(i=>i.complete?0:new Promise(r=>{i.onload=i.onerror=r})));
+    const cv=await H2C(box,{scale:2,backgroundColor:'#ffffff',useCORS:true,logging:false});
+    const doc=new J({orientation:'portrait',unit:'mm',format:'a4'}),W=210,Hh=297,M=8,iw=W-2*M,pxPerMm=cv.width/iw,ph=Math.floor((Hh-2*M)*pxPerMm);
+    for(let y=0,pg=0;y<cv.height;y+=ph,pg++){const h2=Math.min(ph,cv.height-y),c=document.createElement('canvas');c.width=cv.width;c.height=h2;c.getContext('2d').drawImage(cv,0,y,cv.width,h2,0,0,cv.width,h2);
+      if(pg)doc.addPage();doc.addImage(c.toDataURL('image/jpeg',.9),'JPEG',M,M,iw,h2/pxPerMm)}
+    return doc.output('blob')}
+  finally{box.remove()}
+}
+let waFile=null;
+function waOpen(){const w=curDoc&&curDoc.wa;if(!w)return;waFile=null;
+  const num=waNum(w.phone);
+  $('#waBox').innerHTML=`<div class="card" style="margin:10px 0;border:1px solid #25d366">
+   <b>Send to ${esc(w.name||'customer')} on WhatsApp</b> <small style="color:var(--mut)">${num?'+'+num.slice(0,2)+' '+num.slice(2):'No mobile number saved for this customer'}</small>
+   <div class="tools"><button id="waPdfBtn" style="background:#25d366;color:#fff" onclick="waPrepare()">📄 Send ${esc(w.label)} as PDF</button>${num?`<button class="sec" onclick="waText()">💬 Send message only</button>`:''}</div>
+   <div id="waStep" style="font-size:13px;color:var(--mut)">The PDF opens your phone's share menu: choose WhatsApp, then the customer. The English and Malayalam message goes with it.</div></div>`}
+function waText(){const w=curDoc&&curDoc.wa;if(!w)return;const num=waNum(w.phone);if(!num)return;window.open('https://wa.me/'+num+'?text='+encodeURIComponent(w.msg),'_blank','noopener')}
+async function waPrepare(){const w=curDoc&&curDoc.wa;if(!w)return;const st=$('#waStep'),bt=$('#waPdfBtn');
+  if(waFile)return waShare();
+  st.textContent='Making the PDF…';bt.disabled=true;
+  try{const b=await docPDF(curDoc.h);waFile=new File([b],w.file,{type:'application/pdf'})}
+  catch(e){bt.disabled=false;st.textContent='Could not make the PDF ('+((e&&e.message)||e)+'). Check the internet connection and try again, or use "Send message only".';return}
+  bt.disabled=false;
+  if(navigator.canShare&&navigator.canShare({files:[waFile]})){bt.textContent='📲 PDF ready — tap to send';st.textContent='Tap the green button, choose WhatsApp, then the customer.';
+    try{await waShare()}catch(e){}}
+  else{st.innerHTML='This browser cannot share files directly. The PDF is being saved; WhatsApp then opens with the customer: attach the saved PDF there with 📎.';
+    const ok=await download(w.file,waFile);const num=waNum(w.phone);if(ok!==false&&num)window.open('https://wa.me/'+num+'?text='+encodeURIComponent(w.msg),'_blank','noopener')}
+}
+async function waShare(){const w=curDoc&&curDoc.wa;if(!w||!waFile)return;
+  try{await navigator.share({files:[waFile],title:w.file.replace(/\.pdf$/,''),text:w.msg});const st=$('#waStep');if(st)st.textContent='Shared. ✓'}
+  catch(e){const st=$('#waStep');if(st&&e&&e.name!=='AbortError')st.textContent='Sharing needs one more tap: press the green button again.'}}
+/* after money is received: offer the receipt */
+function offerReceipt(l,t){if(!t)return;const c=getCust(l.custId)||{},b=$('#waBar');if(!b)return;
+  b.innerHTML=`<span>✓ ${t.type==='topup'?'Paid out':'Received'} <b>${money(t.amount)}</b> · ${esc(l.no)} · ${esc(c.name||'')}</span><button class="sm" style="background:#25d366;color:#fff" onclick="waBarGo('${esc(l.id)}','${esc(t.id)}')">📲 Send receipt on WhatsApp</button><button class="sm sec" onclick="$('#waBar').style.display='none'" aria-label="Close">✕</button>`;
+  b.style.display='flex';clearTimeout(offerReceipt.t);offerReceipt.t=setTimeout(()=>{b.style.display='none'},120000)}
+function waBarGo(lid,tid){$('#waBar').style.display='none';printReceipt(lid,tid);waOpen()}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -2048,6 +2136,21 @@ function firstMonthDue(td,n){const out=[];for(const l of db.loans){if(!live(l))c
   if(l.cycN||(l.txns||[]).some(t=>['payment','renew','close','auction','writeoff'].includes(t.type)))continue;
   const due=addDays(l.date,30),left=days(td,due);if(left<0||left>n)continue;out.push({l,due,left})}
   return out.sort((a,b)=>a.due.localeCompare(b.due)||String(a.l.no).localeCompare(b.l.no))}
+// Reminder sent to the customer on WhatsApp: English, then Malayalam.
+function firstMonthMsg(no,prin,iv,due){const co=db.settings.company||'AASHREYA FINANCE';
+  return`Dear Sir / Madam,
+Greetings from ${co}!
+Your first month's interest of ₹${fmt(iv)} for Gold Loan ${no} (Loan Amount: ₹${fmt(prin)}) is due on ${dmy(due)}.
+Kindly pay on or before the due date to continue enjoying the current interest rate. If the interest remains unpaid, the applicable rate will change from the second month as per our loan terms.
+Thank you for choosing ${co}. We value your trust!
+Note: This is an automatically generated message.
+
+പ്രിയ ഉപഭോക്താവേ,
+${co}-ന്റെ ഹൃദയം നിറഞ്ഞ ആശംസകൾ!
+താങ്കളുടെ ഗോൾഡ് ലോൺ ${no}-ന്റെ (വായ്പ തുക: ₹${fmt(prin)}) ആദ്യ മാസത്തെ പലിശയായ ₹${fmt(iv)}, ${dmy(due)}-ന് അടയ്‌ക്കേണ്ടതാണ്.
+നിലവിലെ പലിശ നിരക്ക് തുടർന്നും ലഭിക്കുന്നതിനായി ദയവായി നിശ്ചിത തീയതിക്കകം പലിശ അടയ്ക്കുക. പലിശ അടയ്ക്കാത്ത പക്ഷം, ഞങ്ങളുടെ വായ്പാ നിബന്ധനകൾ പ്രകാരം രണ്ടാം മാസം മുതൽ പലിശ നിരക്കിൽ മാറ്റം വരുന്നതാണ്.
+${co}-നെ വിശ്വസിച്ച് തിരഞ്ഞെടുക്കുന്നതിന് നന്ദി. താങ്കളുടെ വിശ്വാസത്തെ ഞങ്ങൾ വിലമതിക്കുന്നു!
+അറിയിപ്പ്: ഇത് സിസ്റ്റം മുഖേന സ്വയമേവ അയയ്ക്കുന്ന സന്ദേശമാണ്.`}
 function waNum(p){let d=String(p||'').replace(/\D/g,'');if(d.length===10)d='91'+d;else if(d.length===11&&d[0]==='0')d='91'+d.slice(1);return d.length>=11?d:''}
 function firstMonthTable(L){
   const sel=`<select aria-label="Days ahead" style="width:auto;display:inline-block;padding:3px 6px;margin-left:6px" onchange="state.fmDays=+this.value;refresh()">${[3,5,7,10,15].map(n=>`<option value="${n}" ${n===(state.fmDays||5)?'selected':''}>next ${n} days</option>`).join('')}</select>`;
@@ -2055,7 +2158,7 @@ function firstMonthTable(L){
   const co=esc(db.settings.company||'AASHREYA FINANCE');
   return`<div style="margin:-4px 0 6px;color:var(--mut);font-size:13px">Loans with no interest paid yet. The first month ends on day 30; from day 31 the interest of the 2nd month starts. ${sel}</div>
   <div class="card tw${L.length>12?' sb':''}"><table><thead><tr><th>Due on</th><th>Loan no</th><th>Customer</th><th class="n">Principal</th><th class="n">1st month interest</th><th>Contact</th></tr></thead><tbody>${L.map(({l,due,left})=>{const c=getCust(l.custId)||{},iv=r2(dues(l,due).charges),w=waNum(c.phone),
-    msg=encodeURIComponent(`Dear ${c.name||'customer'}, the first month interest of your gold loan ${l.no} (₹${fmt(l.principal)}) at ${db.settings.company||'AASHREYA FINANCE'} is due on ${dmy(due)}. Amount: ₹${fmt(iv)}. Please pay on or before that date. Thank you.`);
+    msg=encodeURIComponent(firstMonthMsg(l.no,l.principal,iv,due));
     return`<tr class="click" onclick="viewLoan('${esc(l.id)}')"><td><b>${dmy(due)}</b><br><small style="color:${left<=1?'var(--red)':'var(--mut)'}">${left===0?'Today':left===1?'Tomorrow':'in '+left+' days'}</small></td><td><b>${esc(l.no)}</b><br><small style="color:var(--mut)">${dmy(l.date)}</small></td><td>${esc(c.name||'')}</td><td class="n">${fmt(l.principal)}</td><td class="n"><b>${fmt(iv)}</b></td>
     <td onclick="event.stopPropagation()">${c.phone?`<a href="tel:${esc(String(c.phone).replace(/[^\d+]/g,''))}">📞 ${esc(c.phone)}</a>${w?` &nbsp;<a href="https://wa.me/${w}?text=${msg}" target="_blank" rel="noopener">WhatsApp</a>`:''}`:'<small style="color:var(--mut)">No phone</small>'}</td></tr>`}).join('')}</tbody></table></div>`}
 
@@ -2298,7 +2401,7 @@ async function doPay(id){if(!need('loan'))return;
     if(m.short>0&&m.disc&&!await ask(`Interest due is ${money(d.charges)} but ${money(m.i)} is received. Give ${money(m.short)} as a discount (it will not be collected later)?`,'Give discount'))return;
     const a=settleSplit(l,date,m.i,m.p,m.disc);
     addTxn(l,splitTxn('payment',date,a,accOf(),m.p>0?'Part payment':'Interest payment'));
-    save();toast('Payment recorded'+(a.waive>0?' with discount':l.intDue+l.penDue>0.004?' · '+money(l.intDue+l.penDue)+' interest still due':''));viewLoan(id,date);return;
+    save();toast('Payment recorded'+(a.waive>0?' with discount':l.intDue+l.penDue>0.004?' · '+money(l.intDue+l.penDue)+' interest still due':''));viewLoan(id,date);offerReceipt(l,l.txns.at(-1));return;
   }
   const amt=r2(parseFloat($('#pAmt').value)||0);
   if(amt<=0)return E('Enter the interest and principal received, or a total amount.');
@@ -2306,7 +2409,7 @@ async function doPay(id){if(!need('loan'))return;
   if(l.rp&&amt>=d.total)return E('This gold is repledged. Release it on the Repledge page before taking the full amount.');
   const a=settle(l,date,amt);
   addTxn(l,{date,type:'payment',amount:amt,int:a.int,pen:a.pen,prin:a.prin,acc:accOf(),note:a.prin>0?'Part payment':'Interest payment'});
-  save();toast('Payment recorded');viewLoan(id,date);
+  save();toast('Payment recorded');viewLoan(id,date);offerReceipt(l,l.txns.at(-1));
 }
 async function doTopup(id){if(!need('loan'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
@@ -2315,7 +2418,7 @@ async function doTopup(id){if(!need('loan'))return;
   if(l.principal+amt>maxLoan(l)){$('#aErr').textContent='Top-up would exceed the maximum loan of '+money(maxLoan(l))+'.';return}
   addPrincipal(l,date,amt);
   addTxn(l,{date,type:'topup',amount:amt,int:0,pen:0,prin:0,acc:accOf(),note:'Additional amount lent'});
-  save();toast('Top-up added');viewLoan(id,date);
+  save();toast('Top-up added');viewLoan(id,date);offerReceipt(l,l.txns.at(-1));
 }
 async function doRenew(id){if(!need('loan'))return;
   // Renewal = the old loan is closed (interest collected) and a new loan with a new number is opened for the
@@ -2357,7 +2460,7 @@ async function doClose(id){if(!need('loan'))return;
   l.status='closed';l.closedDate=date;
   addTxn(l,splitTxn('close',date,a,acc,'Loan closed, gold released'));
   pushMove(l,date,'Released to customer','Loan closed');
-  save();toast('Loan closed');viewLoan(id,date);
+  save();toast('Loan closed');viewLoan(id,date);offerReceipt(l,l.txns.at(-1));
 }
 async function markAuction(id){if(!need('auction'))return;
   const l=getLoan(id);
@@ -2525,13 +2628,13 @@ function printTicketNow(id){
   <tr><td colspan="3"><b>Total</b></td><td><b>${fmt(l.netWt)}</b></td><td><b>${fmt(l.principal0)}</b></td></tr></table>
   ${(l.photos||[]).length&&ops.length<(l.photos||[]).length?`<p style="font-size:12px;color:#a00">${(l.photos||[]).length-ops.length} ornament photo(s) could not be loaded. Check the internet connection and open the ticket again.</p>`:''}${ops.length?`<h3 style="text-align:left;margin-top:12px">Photograph of pledged ornaments</h3><div style="display:flex;flex-wrap:wrap;gap:8px">${ops.map(d=>`<img src="${d}" alt="Ornament photo" style="height:4.6cm;max-width:48%;object-fit:contain;border:1px solid #444">`).join('')}</div>`:''}
   <p style="font-size:12px">Interest is charged on the outstanding principal per month, pro-rata by day.${l.rates?' The rate depends on how long interest stays unpaid, and the applicable rate is charged from the first day of the period. Once all interest due is paid, the next period starts at the month-1 rate.':''} If the loan is not repaid within ${db.settings.auctionDays} days after maturity, the pledged articles may be sold by auction after due notice, as per law. Please keep this ticket safe; it is needed to redeem the articles.</p>
-  <br><br><table style="width:100%;border:0"><tr><td style="border:0">Borrower signature</td><td style="border:0;text-align:right">Authorised signatory</td></tr></table>`,'pledge-ticket-'+l.no+'.html');
+  <br><br><table style="width:100%;border:0"><tr><td style="border:0">Borrower signature</td><td style="border:0;text-align:right">Authorised signatory</td></tr></table>`,'pledge-ticket-'+l.no+'.html',{phone:c.phone,name:c.name,msg:ticketMsg(l),file:'Pledge card '+l.no+'.pdf',label:'pledge card'});
 }
 function printReceipt(lid,tid){
   const l=getLoan(lid),c=getCust(l.custId)||{},t=l.txns.find(x=>x.id===tid);if(!t)return;
   showDoc(`${head()}<h3>RECEIPT — ${esc(t.type.toUpperCase())}</h3><table style="width:100%;border-collapse:collapse"><tr><td>Loan no: <b>${esc(l.no)}</b></td><td>Date: ${dmy(t.date)}</td></tr><tr><td colspan="2">Received from: <b>${esc(c.name)}</b></td></tr>
   <tr><td>Amount: <b>${money(t.amount)}</b></td><td>${esc(t.note||'')} · ${esc(accName(t.acc||'a_cash'))}</td></tr>${t.type!=='topup'?`<tr><td>Towards interest: ${money(t.int)}</td><td>Penal: ${money(t.pen)} · Principal: ${money(t.prin)}</td></tr>`:''}
-  <tr><td colspan="2">Principal outstanding after this: <b>${money(t.type==='close'?0:l.txns.filter(x=>x.date<=t.date).reduce((p,x)=>p+(x.type==='issue'||x.type==='topup'?x.amount:-x.prin),0))}</b></td></tr></table><br><br><div style="text-align:right">Authorised signatory</div>`,'receipt-'+l.no+'-'+t.date+'.html');
+  <tr><td colspan="2">Principal outstanding after this: <b>${money(t.type==='close'?0:l.txns.filter(x=>x.date<=t.date).reduce((p,x)=>p+(x.type==='issue'||x.type==='topup'?x.amount:-x.prin),0))}</b></td></tr></table><br><br><div style="text-align:right">Authorised signatory</div>`,'receipt-'+l.no+'-'+t.date+'.html',{phone:c.phone,name:c.name,msg:receiptMsg(l,t),file:'Receipt '+l.no+' '+t.date+'.pdf',label:'receipt'});
 }
 function printNotice(id){
   const l=getLoan(id),c=getCust(l.custId)||{},d=dues(l);
