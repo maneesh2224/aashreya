@@ -86,7 +86,7 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 <script>
 /* ============ DATA (shared database) ============ */
 const DEF={intMode:'week',company:'AASHREYA FINANCE',address:'',phone:'',licence:'',rate:1.5,penalty:1,ltv:75,tenure:12,auctionDays:30,gold24:0,prefix:'GL',nextNo:1,openingCash:0,feeDefault:0,lastBackup:'',logo:'',autoLogout:30,rate2:'',rate3:'',rate4:'',locations:'Main Safe\nLocker 1',lastVerified:''};
-const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts','parties','prepaids','recon','locks'];
+const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts','parties','prepaids','recon','locks','fixedassets','employees','attendance','payroll','advances'];
 let db={settings:Object.assign({},DEF)};COLS.forEach(c=>db[c]=[]);
 const maps={};COLS.forEach(c=>maps[c]=new Map());
 const synced={},pend={},chain={};           // synced: last JSON known to be in the store; pend: unfinished writes per doc
@@ -381,7 +381,7 @@ function logout(msg){closeModal();try{closeCam()}catch(e){}setSession(null);rout
 ['pointerdown','keydown','wheel'].forEach(ev=>document.addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
 function idleCheck(){const m=+db.settings.autoLogout||0;if(curUser&&m>0&&Date.now()-lastAct>m*60000&&!saving)logout('Logged out after '+m+' minutes without use.')}
 setInterval(idleCheck,30000);
-const navOK=k=>k==='setup'?can('admin'):k==='newloan'?can('loan'):k==='overdue'?can('v_overdue'):k==='stock'?can('v_stock'):k==='repledge'?can('v_repledge'):k==='reports'?can('v_reports'):k==='accounts'?(can('v_accounts')||can('accounts')||can('ledger')||can('recon')):true;
+const navOK=k=>k==='setup'?can('admin'):k==='newloan'?can('loan'):k==='overdue'?can('v_overdue'):k==='stock'?can('v_stock'):k==='repledge'?can('v_repledge'):k==='reports'?can('v_reports'):k==='hr'?(can('hr')||can('payroll')):k==='accounts'?(can('v_accounts')||can('accounts')||can('ledger')||can('recon')):true;
 function loginHTML(){
   const logo=blob(db.settings.logo)||DEFAULT_LOGO,box=`style="max-width:420px;margin:24px auto"`;
   const head=`<img src="${logo}" alt="" style="width:84px;height:84px;object-fit:contain;display:block;margin:0 auto 8px"><h2 style="text-align:center;margin-bottom:4px">${esc(db.settings.company||'Gold Loan Manager')}</h2>`;
@@ -1129,7 +1129,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='14-12-2026 23:55';
+const APP_BUILD='15-12-2026 20:38';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1155,7 +1155,7 @@ const partyName=id=>{const p=maps.parties.get(id);return p?p.name:'(deleted part
 function partyOptions(sel){return`<option value="">— choose party —</option>`+db.parties.filter(p=>p.active!==false||p.id===sel).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('')}
 function ensureAP(){ // older saved charts get the new system accounts added once (fixed ids, safe on several devices)
   if(!db.accounts.length)return false;let n=false;
-  for(const k of ['ap','prepaid'])if(!maps.accounts.has(SA(k))){const a=mkAcc(DEFAULT_CHART.find(x=>x[0]===k));let c=+a.code;while(db.accounts.some(x=>String(x.code)===String(c)))c++;a.code=String(c);addDoc('accounts',a);n=true}
+  for(const k of ['ap','prepaid','staffadv','comp','safe','vehicle','accdep','assetgain','deprexp'])if(!maps.accounts.has(SA(k))){const a=mkAcc(DEFAULT_CHART.find(x=>x[0]===k));let c=+a.code;while(db.accounts.some(x=>String(x.code)===String(c)))c++;a.code=String(c);addDoc('accounts',a);n=true}
   return n;
 }
 function syncAPOpen(){ // the Accounts Payable opening balance is the total of the parties' opening balances
@@ -1165,6 +1165,7 @@ function partyLines(id){ // every posting to Accounts Payable for this party, ol
   const out=[];
   for(const v of db.vouchers)for(const x of (v.lines||[]))if(x.a===AP&&x.p===id)out.push({date:v.date,no:v.no,type:(VT[v.type]||['','Voucher'])[1],narr:v.narr||'',dr:+x.dr||0,cr:+x.cr||0,vid:v.id});
   for(const q of db.prepaids)if(q.src===AP&&q.p===id)out.push({date:q.paid,no:'PP',type:'Prepaid expense',narr:q.name,dr:0,cr:+q.amount||0});
+  for(const q of db.fixedassets||[])if(q.src===AP&&q.p===id)out.push({date:q.date,no:q.code,type:'Fixed asset',narr:q.name,dr:0,cr:+q.cost||0});
   return out.sort((a,b)=>a.date.localeCompare(b.date)||String(a.no).localeCompare(b.no));
 }
 function partyBal(id,upto){const p=maps.parties.get(id);let b=+(p&&p.open)||0,bills=0,paid=0;for(const x of partyLines(id)){if(upto&&x.date>upto)continue;b+=x.cr-x.dr;bills+=x.cr;paid+=x.dr}return{open:+(p&&p.open)||0,bills:r2(bills),paid:r2(paid),bal:r2(b)}}
@@ -1275,14 +1276,14 @@ function editPrepaid(id){if(!need('accounts'))return;
   <div><label for="ppMon">Number of months *</label><input id="ppMon" type="number" min="1" max="120" step="1" value="${esc(q.months)}" oninput="ppCalc()"></div>
   <div style="grid-column:1/-1"><label for="ppNote">Note</label><input id="ppNote" value="${esc(q.note||'')}"></div></div>
   <div class="tot"><div><span>Charged to expense each month</span><b id="ppEach">-</b></div></div>
-  <div id="ppErr" class="err"></div><div class="tools"><button onclick="savePrepaid('${id?esc(id):''}')">Save</button>${id?`<button class="red" onclick="delPrepaid('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>
+  ${attBox(q.att)}<div id="ppErr" class="err"></div><div class="tools"><button onclick="savePrepaid('${id?esc(id):''}')">Save</button>${id?`<button class="red" onclick="delPrepaid('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>
   <small style="color:var(--mut)">Example: rent of ₹1,20,000 paid on 1 January for 12 months: ₹10,000 is charged to Rent on the 1st of every month from January to December.</small>`);
   ppCalc();
 }
 function ppCalc(){const a=parseFloat(($('#ppAmt')||{}).value)||0,n=Math.max(1,parseInt(($('#ppMon')||{}).value)||1),e=$('#ppEach');if(e)e.textContent=money(Math.floor(a/n*100)/100)}
 async function savePrepaid(id){if(!need('accounts'))return;
   const e=m=>{$('#ppErr').textContent=m};if(boot!=='ready')return e('Still connecting. Try again in a moment.');
-  const o={name:$('#ppName').value.trim(),exp:$('#ppExp').value,amount:r2(parseFloat($('#ppAmt').value)||0),paid:$('#ppPaid').value,src:$('#ppSrc').value,p:'',start:$('#ppStart').value,months:parseInt($('#ppMon').value)||0,note:$('#ppNote').value.trim()};
+  const o={name:$('#ppName').value.trim(),exp:$('#ppExp').value,amount:r2(parseFloat($('#ppAmt').value)||0),paid:$('#ppPaid').value,src:$('#ppSrc').value,p:'',start:$('#ppStart').value,months:parseInt($('#ppMon').value)||0,note:$('#ppNote').value.trim(),att:attTake()};
   if(!o.name)return e('Enter a description.');if(!o.exp)return e('Choose the expense account.');if(!(o.amount>0))return e('Enter the amount paid.');
   if(!o.paid||!o.start)return e('Enter the dates.');if(!(o.months>=1&&o.months<=120))return e('Number of months must be 1 to 120.');
   if(o.src===AP){o.p=$('#vParty').value;if(!o.p)return e('Choose the party you owe.')}
@@ -1304,6 +1305,7 @@ const PERMS=[
  ['Corrections',[['editloan','Edit issued loans, change or undo loan entries'],['auction','Mark for auction and record auction sales']]],
  ['Pages they can open',[['v_overdue','Overdue & Auction page'],['v_stock','Stock Book page'],['v_repledge','Repledge page'],['v_reports','Reports (all reports, including profit and balance sheet)'],['v_accounts','Accounts: chart of accounts, vouchers, parties, prepaid (view)']]],
  ['Accounts',[['ledger','Cash and bank ledger statements'],['accounts','Enter and edit vouchers, accounts, parties and prepaid expenses'],['recon','Bank reconciliation'],['repledge','Repledge: new repledges, repayments, release']]],
+ ['Staff / HR',[['hr','Employee records, attendance and leave'],['payroll','Payroll and salary advances (shows salaries)']]],
  ['Other',[['export','Export to Excel and download backups']]]];
 const PRESET={staff:['loan','customer','photo','stock','v_overdue','v_stock','v_repledge','v_reports','ledger','export'],viewer:['v_overdue','v_stock','v_repledge','v_reports','v_accounts','ledger','export']};
 function userPerms(u){return u&&Array.isArray(u.perms)?u.perms:(PRESET[u&&u.role]||[])}
@@ -1470,6 +1472,305 @@ function goldRateCard(){ // shown on the dashboard
    <small style="color:var(--mut)">${rs.src==='AKGSMA'?`From AKGSMA (akgsma.com) for ${dmy(rs.date)}, updated ${new Date(rs.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})}`:rs.manual?`Entered by ${esc(rs.by||'administrator')} on ${dmy(rs.date)}`:'Entered in Settings'}</small></div>
    ${old?`<div class="warn" style="margin:0">${auto?`Today's AKGSMA rate has not arrived yet${goldFeedErr?' ('+esc(goldFeedErr)+')':''}. Loans use the rate of ${rs.date?dmy(rs.date):'the last update'} until it does.`:'Automatic update is off.'}${can('admin')?' Type today\'s rate in Settings if needed.':''}</div>`:''}</div>`;
 }
+/* ============ BILL COPIES (attachments on entries) ============ */
+// Photos or PDFs of bills are saved in the "bills" folder of the data folder (OneDrive on the website). The entry keeps
+// only the file names. Photos are made smaller first; PDFs are kept as they are (up to 10 MB).
+let attDraft=[];
+async function billsDir(){if(!dirH)throw new Error('No data folder');return dirH.getDirectoryHandle('bills',{create:true})}
+function attBox(list){attDraft=(list||[]).map(x=>Object.assign({},x));return`<div id="attBox" style="margin:10px 0"><b style="font-size:13px">Bill copies</b><div id="attList">${attListHTML()}</div>
+  <div class="tools" style="margin-top:6px"><label class="sec sm" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:6px 12px;border:1px solid var(--line,#ccc);border-radius:8px;font-weight:500">📎 Attach bill copy<input type="file" accept="image/*,application/pdf" multiple style="display:none" onchange="attAdd(this.files);this.value=''"></label><small style="color:var(--mut)">Photo or PDF. On a phone you can take a photo.</small></div></div>`}
+function attListHTML(){return attDraft.length?attDraft.map((a,i)=>`<span style="display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line,#ddd);border-radius:8px;padding:3px 8px;margin:4px 6px 0 0">${a.type==='application/pdf'?'📄':'🖼️'} <a href="javascript:void 0" onclick="attOpen('${esc(a.id)}')">${esc(a.name||a.id)}</a> <button class="sm red" style="padding:0 6px" onclick="attDraft.splice(${i},1);$('#attList').innerHTML=attListHTML()" aria-label="Remove">✕</button></span>`).join(''):'<small style="color:var(--mut)">None attached.</small>'}
+async function attAdd(files){
+  files=Array.from(files||[]);
+  for(const f of files){
+    try{
+      const pdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+      if(pdf&&f.size>10*1024*1024){toast('That PDF is larger than 10 MB.');continue}
+      const blob=pdf?f:await compress(f,1600,.8),id=uid()+(pdf?'.pdf':'.jpg');
+      toast('Saving '+(f.name||'bill')+'…');
+      await writeFile(await billsDir(),id,blob);
+      attDraft.push({id,name:f.name||id,type:pdf?'application/pdf':'image/jpeg',size:blob.size,on:new Date().toISOString(),by:curUser?curUser.username:''});
+      const l=$('#attList');if(l)l.innerHTML=attListHTML();toast('Bill copy attached');
+    }catch(e){toast(/\.(heic|heif)$/i.test(f.name||'')?'iPhone HEIC photos cannot be read here. Use "Most Compatible" in the camera settings, or take the photo with the app.':'Could not attach '+(f.name||'the file')+': '+((e&&e.message)||e))}
+  }
+}
+async function attOpen(id){
+  const w=window.open('','_blank');
+  try{const f=await (await (await billsDir()).getFileHandle(id)).getFile(),b=f.blob?await f.blob():f,u=URL.createObjectURL(new Blob([b],{type:/\.pdf$/i.test(id)?'application/pdf':'image/jpeg'}));if(w)w.location.href=u;else location.href=u}
+  catch(e){if(w)w.close();toast('Could not open the bill copy: '+((e&&e.message)||e))}
+}
+const attTake=()=>attDraft.map(x=>Object.assign({},x));
+const attIcon=list=>list&&list.length?` <span title="${list.length} bill cop${list.length>1?'ies':'y'}">📎${list.length>1?list.length:''}</span>`:'';
+function attLinks(list){return(list||[]).map(a=>`<a href="javascript:void 0" onclick="attOpen('${esc(a.id)}')">${a.type==='application/pdf'?'📄':'🖼️'} ${esc(a.name||a.id)}</a>`).join(' · ')}
+/* ============ FIXED ASSETS & DEPRECIATION ============ */
+// Each asset is registered once. Depreciation is worked out month by month (the first and last months by the days the
+// asset was held) and posted automatically on each month-end: Dr Depreciation, Cr Accumulated Depreciation.
+const FA_DEP='a_deprexp',FA_ACC='a_accdep',FA_GAIN='a_assetgain';
+const faCats=()=>accts().filter(a=>a.type==='asset'&&a.active!==false&&(a.kind==='fixed'||(+a.code>=1500&&+a.code<1590))).sort((a,b)=>String(a.code).localeCompare(b.code));
+const mEnd=d=>{const [y,m]=d.split('-').map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)};
+const dim=d=>+mEnd(d).slice(8,10);
+function faRate(a){ // yearly WDV rate: the rate that brings cost down to the residual value over the useful life
+  if(a.rate>0)return+a.rate;const c=+a.cost||0,r=Math.max(+a.residual||0,c*0.05),n=+a.life||1;return c>0?r2((1-Math.pow(r/c,1/n))*100):0;
+}
+function faSchedule(a){ // [{date,amt,acc,bv}] for every month from the start until fully depreciated, life ends or disposal
+  const cost=+a.cost||0,res=Math.min(+a.residual||0,cost),life=Math.max(1,+a.life||1),out=[];
+  let acc=a.src==='opening'?+a.openDep||0:0;const start=a.src==='opening'?a.goLive:(a.useDate||a.date);
+  if(!start||!(cost>0))return out;
+  const lifeEnd=addDays(addMonths(a.useDate||a.date,life*12),-1),stop=a.disp&&a.disp.date?a.disp.date:'9999-12-31';
+  const monthly=(cost-res)/(life*12),wdv=faRate(a)/100/12;
+  let d=start;
+  for(let i=0;i<life*12+2&&d<=stop&&d<=lifeEnd;i++){
+    const me=mEnd(d),last=[me,stop,lifeEnd].sort()[0],frac=(days(d,last)+1)/dim(d);
+    let amt=a.method==='wdv'?(cost-acc)*wdv*frac:monthly*frac;
+    if(last===lifeEnd&&a.method==='wdv')amt=cost-res-acc;            // the last month brings it to the residual value
+    amt=r2(Math.max(0,Math.min(amt,cost-res-acc)));
+    if(amt>0){acc=r2(acc+amt);out.push({date:last,amt,acc,bv:r2(cost-acc)})}
+    if(acc>=cost-res-0.004)break;d=addDays(me,1);
+  }
+  return out;
+}
+function faStatus(a,D){D=D||today();let acc=a.src==='opening'?+a.openDep||0:0,month=0;const mm=D.slice(0,7);
+  for(const x of faSchedule(a)){if(x.date.slice(0,7)===mm)month=x.amt;if(x.date<=D)acc=x.acc}
+  const held=(a.src==='opening'?a.goLive:a.date)<=D,gone=a.disp&&a.disp.date&&a.disp.date<=D;
+  return{held,gone,acc:held?r2(acc):0,bv:held&&!gone?r2((+a.cost||0)-acc):0,month,cost:held&&!gone?+a.cost||0:0}}
+function faEntries(){
+  const E=[];
+  for(const a of db.fixedassets){
+    const cost=r2(+a.cost||0),cat=a.cat;if(!(cost>0)||!cat)continue;
+    if(a.src==='opening'){const od=r2(+a.openDep||0),L=[{a:cat,dr:cost,cr:0},{a:SA('capital'),dr:0,cr:r2(cost-od)}];if(od)L.push({a:FA_ACC,dr:0,cr:od});E.push({k:'fa:'+a.id,date:a.goLive,ref:a.code,narr:'Fixed asset brought in: '+a.name,lines:L})}
+    else{const L=[{a:cat,dr:cost,cr:0},{a:a.src,dr:0,cr:cost}];if(a.src===AP&&a.p)L[1].p=a.p;E.push({k:'fa:'+a.id,date:a.date,ref:a.code,narr:'Fixed asset bought: '+a.name+(a.src===AP&&a.p?' — '+partyName(a.p):''),lines:L})}
+    for(const x of faSchedule(a))E.push({k:'fad:'+a.id+':'+x.date,date:x.date,ref:a.code,narr:'Depreciation '+mLabel(x.date.slice(0,7))+': '+a.name,lines:[{a:FA_DEP,dr:x.amt,cr:0},{a:FA_ACC,dr:0,cr:x.amt}]});
+    if(a.disp&&a.disp.date){const st=faStatus(a,a.disp.date),acc=faSchedule(a).filter(x=>x.date<=a.disp.date).reduce((m,x)=>x.acc,a.src==='opening'?+a.openDep||0:0),got=r2(+a.disp.amount||0),gain=r2(got-(cost-acc));
+      const L=[{a:FA_ACC,dr:r2(acc),cr:0},{a:cat,dr:0,cr:cost}];if(got)L.push({a:a.disp.acc||SA('cash'),dr:got,cr:0});if(gain)L.push(gain>0?{a:FA_GAIN,dr:0,cr:gain}:{a:FA_GAIN,dr:-gain,cr:0});
+      E.push({k:'fax:'+a.id,date:a.disp.date,ref:a.code,narr:(got?'Asset sold: ':'Asset written off: ')+a.name,lines:L})}
+  }
+  return E;
+}
+function faHTML(){
+  const D=state.faDate||today(),L=db.fixedassets.slice().sort((a,b)=>String(a.code).localeCompare(b.code));let T={cost:0,acc:0,bv:0,month:0};
+  const rows=L.map(a=>{const s=faStatus(a,D);if(s.held&&!s.gone){T.cost+=s.cost;T.acc+=s.acc;T.bv+=s.bv}T.month+=s.month;const I=esc(a.id);
+    return`<tr${s.gone?' style="opacity:.55"':''}><td><b>${esc(a.code)}</b></td><td>${esc(a.name)}<br><small style="color:var(--mut)">${esc(accName(a.cat))}${a.loc?' · '+esc(a.loc):''}</small></td><td>${dmy(a.date)}</td><td class="n">${fmt(a.cost)}</td>
+    <td>${a.method==='wdv'?'WDV '+faRate(a)+'%':'Straight line'}<br><small style="color:var(--mut)">${a.life} yrs · residual ${fmt(a.residual||0)}</small></td><td class="n">${fmt(s.month)}</td><td class="n">${fmt(s.acc)}</td><td class="n"><b>${fmt(s.bv)}</b></td>
+    <td>${s.gone?`<span class="b closed">${a.disp.amount>0?'Sold':'Written off'} ${dmy(a.disp.date)}</span>`:!s.held?'<span class="b">Not yet bought</span>':s.bv<=(+a.residual||0)+0.01?'<span class="b">Fully depreciated</span>':'<span class="b active">In use</span>'}</td>
+    <td><button class="sm" onclick="faView('${I}')">Schedule</button>${can('accounts')?` <button class="sec sm" onclick="editFA('${I}')">Edit</button>${a.disp?'':` <button class="sec sm" onclick="disposeFA('${I}')">Sell / write off</button>`}`:''}</td></tr>`}).join('');
+  return`<p style="color:var(--mut);margin-top:0">Register each asset once. Depreciation is calculated every month and posted automatically on the last day of the month (Depreciation Dr, Accumulated Depreciation Cr).</p>
+  <div class="tools" style="align-items:end">${can('accounts')?'<button onclick="editFA()">+ Add fixed asset</button>':''}<div><label for="faDate">Values as on</label><input type="date" id="faDate" value="${D}" onchange="state.faDate=this.value;refresh()"></div><button class="sec" onclick="faRun()">Depreciation for a month</button><button class="sec" onclick="faPrint()">Print register</button></div>
+  <div class="card tw"><table><thead><tr><th>Code</th><th>Asset</th><th>Bought</th><th class="n">Cost</th><th>Method</th><th class="n">Depreciation for ${mLabel(D.slice(0,7))}</th><th class="n">Accumulated</th><th class="n">Book value</th><th>Status</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="10" style="color:var(--mut)">No fixed assets yet.</td></tr>'}</tbody>
+  ${L.length?`<tfoot><tr><td colspan="3"><b>Total (assets in use)</b></td><td class="n">${fmt(T.cost)}</td><td></td><td class="n">${fmt(T.month)}</td><td class="n">${fmt(T.acc)}</td><td class="n"><b>${fmt(T.bv)}</b></td><td colspan="2"></td></tr></tfoot>`:''}</table></div>`;
+}
+function editFA(id){if(!need('accounts'))return;
+  const a=id?maps.fixedassets.get(id):{name:'',cat:(faCats()[0]||{}).id||SA('furn'),loc:'',date:today(),useDate:'',cost:'',residual:0,life:5,method:'slm',rate:'',src:state.acc||SA('cash'),p:'',goLive:today().slice(0,8)+'01',openDep:0,note:''};if(!a)return;
+  const cats=faCats().map(c=>`<option value="${esc(c.id)}" ${c.id===a.cat?'selected':''}>${esc(c.code)} ${esc(c.name)}</option>`).join('');
+  const src=cbOptions(a.src)+`<option value="${AP}" ${a.src===AP?'selected':''}>On credit — Accounts Payable (party)</option><option value="opening" ${a.src==='opening'?'selected':''}>Already owned before using this software</option>`;
+  openModal(`<h2>${id?'Edit':'Add'} fixed asset</h2><div class="row">
+  <div style="grid-column:span 2"><label for="faName">Asset name *</label><input id="faName" value="${esc(a.name)}" placeholder="e.g. Godrej safe, Dell desktop, Scooter KL-02-AB-1234"></div>
+  <div><label for="faCat">Category (asset account)</label><select id="faCat">${cats}</select></div><div><label for="faLoc">Location / serial no.</label><input id="faLoc" value="${esc(a.loc||'')}"></div>
+  <div><label for="faDt">Purchase date *</label><input type="date" id="faDt" value="${esc(a.date)}"></div><div><label for="faUse">Put to use on <small>(if later)</small></label><input type="date" id="faUse" value="${esc(a.useDate||'')}"></div>
+  <div><label for="faCost">Purchase cost (₹) *</label><input type="number" min="0" step="0.01" id="faCost" value="${esc(a.cost)}" oninput="faCalc()"></div>
+  <div><label for="faRes">Residual value (₹)</label><input type="number" min="0" step="0.01" id="faRes" value="${esc(a.residual||0)}" oninput="faCalc()"></div>
+  <div><label for="faLife">Useful life (years) *</label><input type="number" min="1" max="60" step="1" id="faLife" value="${esc(a.life)}" oninput="faCalc()"></div>
+  <div><label for="faMeth">Depreciation method</label><select id="faMeth" onchange="faCalc()"><option value="slm">Straight line (same amount every month)</option><option value="wdv" ${a.method==='wdv'?'selected':''}>Written down value (% of book value)</option></select></div>
+  <div id="faRateBox"><label for="faRate">WDV rate per year % <small>(blank = worked out)</small></label><input type="number" min="0" max="100" step="0.01" id="faRate" value="${esc(a.rate||'')}" oninput="faCalc()"></div>
+  <div><label for="faSrc">Paid from</label><select id="faSrc" onchange="faCalc()">${src}</select></div>${apPartyRow(a.p,a.src===AP)}
+  <div class="faOpen"><label for="faGo">Start depreciating in this software from</label><input type="date" id="faGo" value="${esc(a.goLive||'')}"></div>
+  <div class="faOpen"><label for="faOD">Depreciation already charged before that (₹)</label><input type="number" min="0" step="0.01" id="faOD" value="${esc(a.openDep||0)}" oninput="faCalc()"></div>
+  <div style="grid-column:1/-1"><label for="faNote">Note</label><input id="faNote" value="${esc(a.note||'')}"></div></div>
+  <div class="tot" id="faTot"></div>${attBox(a.att)}<div id="faErr" class="err"></div>
+  <div class="tools"><button onclick="saveFA('${id?esc(id):''}')">Save</button>${id&&!a.disp?`<button class="red" onclick="delFA('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>`);
+  faCalc();
+}
+function faForm(){return{name:$('#faName').value.trim(),cat:$('#faCat').value,loc:$('#faLoc').value.trim(),date:$('#faDt').value,useDate:$('#faUse').value&&$('#faUse').value>$('#faDt').value?$('#faUse').value:'',cost:r2(parseFloat($('#faCost').value)||0),residual:r2(parseFloat($('#faRes').value)||0),life:parseInt($('#faLife').value)||0,method:$('#faMeth').value,rate:$('#faMeth').value==='wdv'&&$('#faRate').value?r2(parseFloat($('#faRate').value)):'',src:$('#faSrc').value,p:'',goLive:$('#faGo').value,openDep:r2(parseFloat($('#faOD').value)||0),note:$('#faNote').value.trim(),att:attTake()}}
+function faCalc(){const o=faForm(),op=o.src==='opening';document.querySelectorAll('.faOpen').forEach(e=>e.style.display=op?'':'none');$('#faRateBox').style.display=o.method==='wdv'?'':'none';const pb=$('#vPartyBox');if(pb)pb.style.display=o.src===AP?'':'none';
+  if(!(o.cost>0)||!(o.life>0)){$('#faTot').innerHTML='';return}
+  const s=faSchedule(Object.assign({},o,{date:o.date||today(),goLive:o.goLive||today()})),first=s[0];
+  $('#faTot').innerHTML=`<div><span>${o.method==='wdv'?'Rate per year':'Depreciation per month'}</span><b>${o.method==='wdv'?faRate(o)+'%':money((o.cost-o.residual)/(o.life*12))}</b></div><div><span>First month (${first?dmy(first.date):'-'})</span><b>${first?money(first.amt):'-'}</b></div><div><span>Months of depreciation</span><b>${s.length}</b></div>`;
+}
+function saveFA(id){if(!need('accounts'))return;(async()=>{
+  const e=m=>{$('#faErr').textContent=m};if(boot!=='ready')return e('Still connecting.');
+  const o=faForm();if(!o.name)return e('Enter the asset name.');if(!o.cat)return e('Choose the category.');if(!o.date)return e('Enter the purchase date.');if(!(o.cost>0))return e('Enter the cost.');
+  if(!(o.life>=1))return e('Useful life must be at least 1 year.');if(o.residual>=o.cost)return e('Residual value must be less than the cost.');
+  if(o.src===AP){o.p=$('#vParty').value;if(!o.p)return e('Choose the party you owe.')}
+  if(o.src==='opening'){if(!o.goLive)return e('Enter the date to start depreciating from.');if(o.openDep>=o.cost-o.residual)return e('Depreciation already charged is too high.')}else{o.goLive='';o.openDep=0}
+  const a0=id&&maps.fixedassets.get(id),ds=[o.src==='opening'?o.goLive:o.date,...(a0?[a0.src==='opening'?a0.goLive:a0.date]:[])].sort();
+  if(!await lockGuard(ds[0],'fixed asset '+o.name))return;
+  seedChart();ensureAP();
+  if(a0)Object.assign(a0,o,{editedBy:curUser.username});
+  else{const n=db.fixedassets.reduce((m,x)=>Math.max(m,parseInt(String(x.code).replace(/\D/g,''))||0),0)+1;addDoc('fixedassets',Object.assign({id:uid(),code:'FA-'+String(n).padStart(4,'0'),by:curUser.username},o))}
+  if(o.src!==AP&&o.src!=='opening')state.acc=o.src;save();closeModal();toast('Fixed asset saved');refresh()})()}
+async function delFA(id){if(!need('accounts'))return;const a=maps.fixedassets.get(id);if(!a)return;if(!await lockGuard(a.src==='opening'?a.goLive:a.date,'delete fixed asset'))return;if(!await ask(`Delete ${a.code} ${a.name} and all its depreciation entries?`,'Delete'))return;maps.fixedassets.delete(id);db.fixedassets=[...maps.fixedassets.values()];save();closeModal();refresh()}
+function disposeFA(id){if(!need('accounts'))return;const a=maps.fixedassets.get(id);if(!a)return;
+  openModal(`<h2>Sell or write off ${esc(a.code)} ${esc(a.name)}</h2><div class="row"><div><label for="fxDate">Date</label><input type="date" id="fxDate" value="${today()}" oninput="fxCalc('${esc(id)}')"></div><div><label for="fxAmt">Amount received (₹) <small>0 = write off</small></label><input type="number" min="0" step="0.01" id="fxAmt" value="0" oninput="fxCalc('${esc(id)}')"></div><div><label for="fxAcc">Received into</label><select id="fxAcc">${cbOptions(state.acc)}</select></div></div>
+  <div class="tot" id="fxTot"></div><div id="fxErr" class="err"></div><div class="tools"><button onclick="saveDispose('${esc(id)}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);fxCalc(id)}
+function fxCalc(id){const a=maps.fixedassets.get(id),d=$('#fxDate').value||today(),t=Object.assign({},a,{disp:{date:d}}),s=faStatus(t,addDays(d,-1)),acc=faSchedule(t).filter(x=>x.date<=d).reduce((m,x)=>x.acc,a.src==='opening'?+a.openDep||0:0),bv=r2((+a.cost||0)-acc),got=r2(parseFloat($('#fxAmt').value)||0);
+  $('#fxTot').innerHTML=`<div><span>Book value on ${dmy(d)}</span><b>${money(bv)}</b></div><div><span>${got-bv>=0?'Profit':'Loss'} on sale</span><b>${money(Math.abs(got-bv))}</b></div>`}
+async function saveDispose(id){if(!need('accounts'))return;const a=maps.fixedassets.get(id),d=$('#fxDate').value;if(!d)return;if(d<(a.src==='opening'?a.goLive:a.date)){$('#fxErr').textContent='The date is before the asset was bought.';return}
+  if(!await lockGuard(d,'sale of '+a.name))return;a.disp={date:d,amount:r2(parseFloat($('#fxAmt').value)||0),acc:$('#fxAcc').value,by:curUser.username};save();closeModal();toast('Saved');refresh()}
+function faView(id){const a=maps.fixedassets.get(id);if(!a)return;const td=today();
+  showDoc(`${head()}<h3>DEPRECIATION SCHEDULE</h3><p><b>${esc(a.code)} ${esc(a.name)}</b> · ${esc(accName(a.cat))}<br>Bought ${dmy(a.date)} for ${money(a.cost)} · ${a.method==='wdv'?'Written down value at '+faRate(a)+'% a year':'Straight line'} · life ${a.life} years · residual ${money(a.residual||0)}${a.src==='opening'?`<br>Already depreciated ${money(a.openDep||0)} before ${dmy(a.goLive)}`:''}</p>
+  <table style="width:100%;border-collapse:collapse"><tr><th>Month</th><th>Posted on</th><th>Depreciation</th><th>Accumulated</th><th>Book value</th><th></th></tr>${faSchedule(a).map(x=>`<tr><td>${mLabel(x.date.slice(0,7))}</td><td>${dmy(x.date)}</td><td style="text-align:right">${fmt(x.amt)}</td><td style="text-align:right">${fmt(x.acc)}</td><td style="text-align:right">${fmt(x.bv)}</td><td>${x.date<=td?'Posted':''}</td></tr>`).join('')}</table>
+  ${a.disp?`<p>${a.disp.amount>0?'Sold':'Written off'} on ${dmy(a.disp.date)}${a.disp.amount>0?' for '+money(a.disp.amount):''}.</p>`:''}`,'depreciation-'+a.code+'.html')}
+function faRun(){const m=state.faMonth||today().slice(0,7),rows=[];let t=0;
+  for(const a of db.fixedassets.slice().sort((x,y)=>String(x.code).localeCompare(y.code)))for(const x of faSchedule(a))if(x.date.slice(0,7)===m){rows.push([a,x]);t+=x.amt}
+  openModal(`<h2>Depreciation for a month</h2><div class="row"><div><label for="faM">Month</label><input type="month" id="faM" value="${m}" onchange="state.faMonth=this.value;faRun()"></div></div>
+  <div class="tw"><table><thead><tr><th>Asset</th><th>Posted on</th><th class="n">Depreciation</th><th class="n">Book value after</th></tr></thead><tbody>${rows.map(([a,x])=>`<tr><td>${esc(a.code)} ${esc(a.name)}</td><td>${dmy(x.date)}</td><td class="n">${fmt(x.amt)}</td><td class="n">${fmt(x.bv)}</td></tr>`).join('')||'<tr><td colspan="4" style="color:var(--mut)">No depreciation in this month.</td></tr>'}</tbody><tfoot><tr><td colspan="2"><b>Total journal: Depreciation Dr / Accumulated Depreciation Cr</b></td><td class="n"><b>${fmt(t)}</b></td><td></td></tr></tfoot></table></div>
+  <small style="color:var(--mut)">${mEnd(m+'-01')<=today()?'Posted automatically on '+dmy(mEnd(m+'-01'))+'.':'Will be posted automatically on '+dmy(mEnd(m+'-01'))+'.'}</small>`)}
+function faPrint(){const D=state.faDate||today();let T=[0,0,0];
+  showDoc(`${head()}<h3>FIXED ASSET REGISTER as on ${dmy(D)}</h3><table style="width:100%;border-collapse:collapse"><tr><th>Code</th><th>Asset</th><th>Category</th><th>Bought</th><th>Cost</th><th>Method</th><th>Accumulated depreciation</th><th>Book value</th></tr>
+  ${db.fixedassets.filter(a=>faStatus(a,D).held&&!faStatus(a,D).gone).sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>{const s=faStatus(a,D);T[0]+=s.cost;T[1]+=s.acc;T[2]+=s.bv;return`<tr><td>${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(accName(a.cat))}</td><td>${dmy(a.date)}</td><td style="text-align:right">${fmt(s.cost)}</td><td>${a.method==='wdv'?'WDV '+faRate(a)+'%':'SLM'} / ${a.life} yrs</td><td style="text-align:right">${fmt(s.acc)}</td><td style="text-align:right">${fmt(s.bv)}</td></tr>`}).join('')}
+  <tr><td colspan="4"><b>Total</b></td><td style="text-align:right"><b>${fmt(T[0])}</b></td><td></td><td style="text-align:right"><b>${fmt(T[1])}</b></td><td style="text-align:right"><b>${fmt(T[2])}</b></td></tr></table>`,'fixed-asset-register-'+D+'.html')}
+/* ============ STAFF / HR ============ */
+// Employee records, daily attendance and leave, monthly payroll (fixed monthly salary with simple deductions) and
+// salary advances recovered through payroll. Paid payroll and advances post to the accounts automatically.
+const ATT=[['P','Present','#e7f6ec'],['A','Absent','#fde8e8'],['HD','Half day','#fff4d6'],['CL','Casual leave','#e6f0ff'],['SL','Sick leave','#efe6ff'],['WO','Weekly off','#eee'],['H','Holiday','#eee']];
+const ATTC=Object.fromEntries(ATT.map(x=>[x[0],x]));
+const STAFFADV='a_staffadv',SALARY='a_salary';
+const empName=id=>{const e=maps.employees.get(id);return e?e.name:'(removed)'};
+const empAct=(e,m)=>{const s=m+'-01',en=mEnd(s);return e.join<=en&&(!e.left||e.left>=s)};
+const sumAmt=L=>r2((L||[]).reduce((s,x)=>s+(+x.a||0),0));
+const empGross=e=>r2((+e.basic||0)+sumAmt(e.allow));
+function hr(){
+  const tabs=[...(can('hr')?[['emp','Employees'],['att','Attendance'],['leave','Leave']]:[]),...(can('payroll')?[['pay','Payroll'],['adv','Advances']]:[])];
+  if(!tabs.length)return'<div class="warn">Your login cannot open this page.</div>';
+  if(can('payroll')&&boot==='ready'&&ensureAP()){save()}
+  const t=tabs.some(x=>x[0]===state.hrTab)?state.hrTab:tabs[0][0];
+  return`<h2>Staff / HR</h2><div class="tools">${tabs.map(x=>`<button class="${t===x[0]?'':'sec'}" onclick="state.hrTab='${x[0]}';refresh()">${x[1]}</button>`).join('')}</div>${t==='emp'?empHTML():t==='att'?attHTML():t==='leave'?leaveHTML():t==='pay'?payHTML():advHTML()}`;
+}
+/* employees */
+function empHTML(){
+  const q=(state.eQ||'').toLowerCase(),all=state.eAll,L=db.employees.slice().sort((a,b)=>String(a.code).localeCompare(b.code)).filter(e=>(all||!e.left||e.left>=today())&&(!q||(e.name+' '+e.code+' '+(e.phone||'')+' '+(e.desig||'')).toLowerCase().includes(q)));
+  return`<div class="tools" style="align-items:end"><button onclick="editEmp()">+ Add employee</button><div><label for="eQ">Search</label><input id="eQ" value="${esc(state.eQ||'')}" oninput="state.eQ=this.value;clearTimeout(window.__eq);window.__eq=setTimeout(()=>{refresh();const x=$('#eQ');if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length)}},300)"></div><label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" ${all?'checked':''} onchange="state.eAll=this.checked;refresh()"> Show staff who have left</label></div>
+  <div class="card tw"><table><thead><tr><th>Code</th><th>Name</th><th>Designation</th><th>Phone</th><th>Joined</th><th class="n">Monthly salary</th><th>Status</th><th></th></tr></thead><tbody>${L.map(e=>`<tr><td>${esc(e.code)}</td><td>${e.photo&&blob(e.photo)?`<img src="${blob(e.photo)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px">`:''}<b>${esc(e.name)}</b></td><td>${esc(e.desig||'')}</td><td>${esc(e.phone||'')}</td><td>${dmy(e.join)}</td><td class="n">${can('payroll')?fmt(empGross(e)):'—'}</td><td>${e.left&&e.left<=today()?`<span class="b closed">Left ${dmy(e.left)}</span>`:'<span class="b active">Working</span>'}</td><td><button class="sm" onclick="viewEmp('${esc(e.id)}')">Open</button> <button class="sec sm" onclick="editEmp('${esc(e.id)}')">Edit</button></td></tr>`).join('')||'<tr><td colspan="8" style="color:var(--mut)">No employees yet.</td></tr>'}</tbody></table></div>`;
+}
+let empRows={allow:[],ded:[]};
+function editEmp(id){if(!need('hr'))return;
+  const e=id?maps.employees.get(id):{name:'',desig:'',dept:'',phone:'',email:'',addr:'',dob:'',join:today(),left:'',idno:'',pan:'',bank:'',bankAc:'',ifsc:'',emerg:'',basic:'',allow:[],ded:[],cl:12,sl:12,login:'',note:'',photo:''};if(!e)return;
+  empRows={allow:(e.allow||[]).map(x=>({...x})),ded:(e.ded||[]).map(x=>({...x}))};const P=can('payroll');
+  const F=(k,l,t,full)=>`<div${full?' style="grid-column:1/-1"':''}><label for="em_${k}">${l}</label><input id="em_${k}" type="${t||'text'}" value="${esc(e[k]||'')}"></div>`;
+  openModal(`<h2>${id?'Edit':'Add'} employee${id?' '+esc(e.code):''}</h2>
+  <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${e.photo&&blob(e.photo)?`<img id="emPhotoImg" src="${blob(e.photo)}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">`:'<div id="emPhotoImg" style="width:64px;height:64px;border-radius:50%;background:#eee"></div>'}
+   <label class="sec sm" style="cursor:pointer;padding:6px 12px;border:1px solid var(--line,#ccc);border-radius:8px">Photo<input type="file" accept="image/*" style="display:none" onchange="empPhoto(this.files[0])"></label><input type="hidden" id="em_photo" value="${esc(e.photo||'')}"></div>
+  <div class="row">${F('name','Full name *')}${F('desig','Designation')}${F('dept','Department / branch')}${F('phone','Phone','tel')}${F('email','Email','email')}${F('dob','Date of birth','date')}
+  ${F('join','Date of joining *','date')}${F('left','Date of leaving','date')}${F('idno','Aadhaar / ID number')}${F('pan','PAN')}${F('addr','Address','text',1)}${F('emerg','Emergency contact (name, phone)')}
+  ${F('bank','Bank name')}${F('bankAc','Bank account number')}${F('ifsc','IFSC')}
+  <div><label for="em_cl">Casual leave per year</label><input id="em_cl" type="number" min="0" step="0.5" value="${esc(e.cl??12)}"></div><div><label for="em_sl">Sick leave per year</label><input id="em_sl" type="number" min="0" step="0.5" value="${esc(e.sl??12)}"></div>
+  <div><label for="em_login">App login (optional)</label><select id="em_login"><option value="">—</option>${db.users.map(u=>`<option value="${esc(u.id)}" ${u.id===e.login?'selected':''}>${esc(u.username)} (${esc(u.name||'')})</option>`).join('')}</select></div></div>
+  ${P?`<h3>Monthly salary</h3><div class="row"><div><label for="em_basic">Basic salary (₹)</label><input id="em_basic" type="number" min="0" step="0.01" value="${esc(e.basic||'')}" oninput="empTot()"></div></div>
+  <div class="row" style="align-items:start"><div><b style="font-size:13px">Allowances (every month)</b><div id="emAllow"></div><button class="sec sm" onclick="empRows.allow.push({n:'',a:''});empRowsDraw()">+ Allowance</button></div>
+  <div><b style="font-size:13px">Fixed deductions (every month)</b><div id="emDed"></div><button class="sec sm" onclick="empRows.ded.push({n:'',a:''});empRowsDraw()">+ Deduction</button></div></div><div class="tot" id="emTot"></div>`:''}
+  ${F('note','Notes','text',1)}${attBox(e.docs)}
+  <div id="emErr" class="err"></div><div class="tools"><button onclick="saveEmp('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+  if(P)empRowsDraw();
+  const ab=$('#attBox b');if(ab)ab.textContent='Documents (ID copies, certificates)';
+}
+function empRowsDraw(){const R=(k)=>empRows[k].map((x,i)=>`<div style="display:flex;gap:6px;margin:4px 0"><input aria-label="Name" placeholder="${k==='allow'?'e.g. HRA':'e.g. Staff welfare'}" value="${esc(x.n)}" oninput="empRows.${k}[${i}].n=this.value"><input aria-label="Amount" type="number" step="0.01" style="width:110px" value="${esc(x.a)}" oninput="empRows.${k}[${i}].a=this.value;empTot()"><button class="red sm" onclick="empRows.${k}.splice(${i},1);empRowsDraw()">✕</button></div>`).join('');$('#emAllow').innerHTML=R('allow');$('#emDed').innerHTML=R('ded');empTot()}
+function empTot(){const b=+$('#em_basic').value||0,g=r2(b+sumAmt(empRows.allow)),d=sumAmt(empRows.ded);$('#emTot').innerHTML=`<div><span>Gross salary</span><b>${money(g)}</b></div><div><span>Fixed deductions</span><b>${money(d)}</b></div><div><span>Net salary (before advances)</span><b>${money(g-d)}</b></div>`}
+async function empPhoto(f){if(!f)return;try{const b=await compress(f,600,.8),id=await upPhoto(b);$('#em_photo').value=id;const i=$('#emPhotoImg');if(i)i.outerHTML=`<img id="emPhotoImg" src="${blob(id)}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">`}catch(e){toast('Could not use that photo')}}
+function saveEmp(id){if(!need('hr'))return;
+  const v=k=>($('#em_'+k)||{}).value,E=m=>{$('#emErr').textContent=m};if(boot!=='ready')return E('Still connecting.');
+  const o={name:v('name').trim(),desig:v('desig').trim(),dept:v('dept').trim(),phone:v('phone').trim(),email:v('email').trim(),dob:v('dob'),join:v('join'),left:v('left'),idno:v('idno').trim(),pan:v('pan').trim().toUpperCase(),addr:v('addr').trim(),emerg:v('emerg').trim(),bank:v('bank').trim(),bankAc:v('bankAc').trim(),ifsc:v('ifsc').trim().toUpperCase(),cl:+v('cl')||0,sl:+v('sl')||0,login:v('login'),note:v('note').trim(),photo:v('photo'),docs:attTake()};
+  if(!o.name)return E('Enter the name.');if(!o.join)return E('Enter the date of joining.');if(o.left&&o.left<o.join)return E('Leaving date is before joining.');
+  if(can('payroll')){o.basic=r2(parseFloat(v('basic'))||0);o.allow=empRows.allow.filter(x=>x.n||+x.a).map(x=>({n:x.n.trim()||'Allowance',a:r2(+x.a||0)}));o.ded=empRows.ded.filter(x=>x.n||+x.a).map(x=>({n:x.n.trim()||'Deduction',a:r2(+x.a||0)}))}
+  if(id){const e=maps.employees.get(id);if(!e)return;Object.assign(e,o,{editedBy:curUser.username})}
+  else{const n=db.employees.reduce((m,x)=>Math.max(m,parseInt(String(x.code).replace(/\D/g,''))||0),0)+1;addDoc('employees',Object.assign({id:uid(),code:'EMP-'+String(n).padStart(3,'0'),basic:0,allow:[],ded:[],by:curUser.username},o))}
+  save();closeModal();toast('Employee saved');refresh();
+}
+function viewEmp(id){const e=maps.employees.get(id);if(!e)return;const y=today().slice(0,4),lv=leaveBal(e,y),P=can('payroll'),adv=advBal(e.id);
+  const R=(l,v)=>v?`<tr><td style="color:var(--mut);width:40%">${l}</td><td>${v}</td></tr>`:'';
+  openModal(`<div style="display:flex;gap:12px;align-items:center">${e.photo&&blob(e.photo)?`<img src="${blob(e.photo)}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`:''}<div><h2 style="margin:0">${esc(e.name)}</h2><span style="color:var(--mut)">${esc(e.code)} · ${esc(e.desig||'')}${e.dept?' · '+esc(e.dept):''}</span></div></div>
+  <table style="margin-top:10px">${R('Phone',esc(e.phone))}${R('Email',esc(e.email))}${R('Address',esc(e.addr))}${R('Date of birth',dmy(e.dob))}${R('Joined',dmy(e.join))}${R('Left',dmy(e.left))}${R('Aadhaar / ID',esc(e.idno))}${R('PAN',esc(e.pan))}${R('Bank',esc([e.bank,e.bankAc,e.ifsc].filter(Boolean).join(' · ')))}${R('Emergency contact',esc(e.emerg))}${R('App login',e.login&&maps.users.get(e.login)?esc(maps.users.get(e.login).username):'')}
+  ${P?R('Monthly gross salary',money(empGross(e)))+R('Fixed deductions',money(sumAmt(e.ded)))+R('Advance outstanding',money(adv)):''}${R('Leave left this year',`CL ${lv.clLeft} of ${e.cl||0} · SL ${lv.slLeft} of ${e.sl||0}`)}${R('Documents',attLinks(e.docs))}${R('Notes',esc(e.note))}</table>
+  <div class="tools"><button class="sec" onclick="editEmp('${esc(id)}')">Edit</button><button class="sec" onclick="closeModal()">Close</button></div>`)}
+/* attendance */
+const attId=(e,m)=>e+'|'+m;
+function attGet(e,m){return(maps.attendance.get(attId(e,m))||{}).days||{}}
+function attCount(e,m){const d=attGet(e,m),c={P:0,A:0,HD:0,CL:0,SL:0,WO:0,H:0};Object.values(d).forEach(v=>{if(c[v]!==undefined)c[v]++});return c}
+function attHTML(){
+  const m=state.attM||today().slice(0,7),n=dim(m+'-01'),E=db.employees.filter(e=>empAct(e,m)).sort((a,b)=>String(a.code).localeCompare(b.code)),td=today();
+  const head=Array.from({length:n},(_,i)=>{const d=m+'-'+String(i+1).padStart(2,'0'),wd=new Date(d+'T00:00:00Z').getUTCDay();return`<th style="padding:4px 2px;text-align:center;min-width:30px${wd===0?';color:#b42318':''}${d===td?';background:var(--accent-soft,#fff4d6)':''}">${i+1}<br><small>${'SMTWTFS'[wd]}</small></th>`}).join('');
+  const rows=E.map(e=>{const D=attGet(e.id,m),c=attCount(e.id,m);return`<tr><td style="position:sticky;left:0;background:var(--card,#fff);white-space:nowrap"><b>${esc(e.name)}</b></td>${Array.from({length:n},(_,i)=>{const dd=String(i+1).padStart(2,'0'),day=m+'-'+dd,v=D[dd]||'',o=day<e.join||(e.left&&day>e.left);return`<td style="padding:2px;text-align:center">${o?'':`<button class="sm" style="min-width:30px;padding:3px 2px;background:${v?ATTC[v][2]:'transparent'};color:inherit;border:1px solid var(--line,#ddd)" title="${v?ATTC[v][1]:'Not marked'}" onclick="attCycle('${esc(e.id)}','${m}','${dd}')">${v||'·'}</button>`}</td>`}).join('')}
+    <td class="n" style="white-space:nowrap"><small>P ${c.P+c.HD/2} · A ${c.A+c.HD/2} · L ${c.CL+c.SL}</small></td></tr>`}).join('');
+  return`<div class="tools" style="align-items:end"><div><label for="attM">Month</label><input type="month" id="attM" value="${m}" onchange="state.attM=this.value;refresh()"></div>${m===td.slice(0,7)?`<button onclick="attAllToday()">Mark everyone present today</button>`:''}<button class="sec" onclick="attPrint()">Print</button></div>
+  <p style="color:var(--mut);margin:6px 0">Tap a day to change it: ${ATT.map(x=>`<b>${x[0]}</b> ${x[1]}`).join(' → ')} → blank.</p>
+  <div class="card tw"><table style="font-size:13px"><thead><tr><th style="position:sticky;left:0;background:var(--card,#fff)">Employee</th>${head}<th>Total</th></tr></thead><tbody>${rows||`<tr><td colspan="${n+2}" style="color:var(--mut)">No employees in this month.</td></tr>`}</tbody></table></div>`;
+}
+function attSet(e,m,dd,v){if(!can('hr'))return;const id=attId(e,m);let r=maps.attendance.get(id);if(!r){r={id,emp:e,month:m,days:{}};addDoc('attendance',r)}if(v)r.days[dd]=v;else delete r.days[dd];r.by=curUser.username}
+function attCycle(e,m,dd){if(!need('hr'))return;const cur=attGet(e,m)[dd]||'',i=ATT.findIndex(x=>x[0]===cur),nx=i<0?ATT[0][0]:i+1<ATT.length?ATT[i+1][0]:'';attSet(e,m,dd,nx);save();refresh()}
+function attAllToday(){if(!need('hr'))return;const td=today(),m=td.slice(0,7),dd=td.slice(8,10);let n=0;db.employees.filter(e=>empAct(e,m)&&e.join<=td&&(!e.left||e.left>=td)).forEach(e=>{if(!attGet(e.id,m)[dd]){attSet(e.id,m,dd,'P');n++}});save();toast(n+' marked present');refresh()}
+function attPrint(){const m=state.attM||today().slice(0,7);
+  showDoc(`${head()}<h3>ATTENDANCE — ${mLabel(m).toUpperCase()}</h3><table style="width:100%;border-collapse:collapse"><tr><th>Employee</th><th>Present</th><th>Half days</th><th>Absent</th><th>CL</th><th>SL</th><th>Weekly off</th><th>Holidays</th></tr>${db.employees.filter(e=>empAct(e,m)).map(e=>{const c=attCount(e.id,m);return`<tr><td>${esc(e.code)} ${esc(e.name)}</td><td>${c.P}</td><td>${c.HD}</td><td>${c.A}</td><td>${c.CL}</td><td>${c.SL}</td><td>${c.WO}</td><td>${c.H}</td></tr>`}).join('')}</table>`,'attendance-'+m+'.html')}
+/* leave */
+function leaveBal(e,y){let cl=0,sl=0;for(const r of db.attendance)if(r.emp===e.id&&r.month.startsWith(y))for(const v of Object.values(r.days||{})){if(v==='CL')cl++;if(v==='SL')sl++}return{cl,sl,clLeft:r2((+e.cl||0)-cl),slLeft:r2((+e.sl||0)-sl)}}
+function leaveHTML(){const y=state.lvY||today().slice(0,4);
+  return`<div class="tools" style="align-items:end"><div><label for="lvY">Year</label><input type="number" id="lvY" value="${y}" style="width:110px" onchange="state.lvY=this.value;refresh()"></div></div><p style="color:var(--mut);margin:6px 0">Leave is taken from the attendance (CL and SL days). Each employee's yearly leave is set in their record.</p>
+  <div class="card tw"><table><thead><tr><th>Employee</th><th class="n">CL allowed</th><th class="n">CL taken</th><th class="n">CL left</th><th class="n">SL allowed</th><th class="n">SL taken</th><th class="n">SL left</th><th class="n">Absent days</th></tr></thead><tbody>${db.employees.filter(e=>e.join.slice(0,4)<=y&&(!e.left||e.left.slice(0,4)>=y)).map(e=>{const b=leaveBal(e,y);let ab=0;db.attendance.filter(r=>r.emp===e.id&&r.month.startsWith(y)).forEach(r=>Object.values(r.days).forEach(v=>{if(v==='A')ab++;if(v==='HD')ab+=.5}));return`<tr><td>${esc(e.name)}</td><td class="n">${e.cl||0}</td><td class="n">${b.cl}</td><td class="n"${b.clLeft<0?' style="color:#b42318"':''}>${b.clLeft}</td><td class="n">${e.sl||0}</td><td class="n">${b.sl}</td><td class="n"${b.slLeft<0?' style="color:#b42318"':''}>${b.slLeft}</td><td class="n">${ab}</td></tr>`}).join('')||'<tr><td colspan="8" style="color:var(--mut)">No employees.</td></tr>'}</tbody></table></div>`}
+/* advances */
+function advRecovered(e){let s=0;for(const p of db.payroll)if(p.status==='paid')for(const l of p.lines||[])if(l.emp===e)s+=+l.adv||0;return r2(s)}
+function advBal(e){let s=0;for(const a of db.advances)if(a.emp===e){s+=+a.amount||0;for(const r of a.repays||[])s-=+r.amount||0}return r2(s-advRecovered(e))}
+function advInst(e){return r2(db.advances.filter(a=>a.emp===e).reduce((s,a)=>s+(+a.inst||0),0))}
+function advHTML(){
+  const L=db.advances.slice().sort((a,b)=>String(b.date).localeCompare(a.date));
+  const byEmp=[...new Set(db.advances.map(a=>a.emp))].map(e=>({e,bal:advBal(e),inst:advInst(e)})).filter(x=>Math.abs(x.bal)>0.004);
+  return`<div class="tools"><button onclick="editAdv()">+ Give advance / staff loan</button></div>
+  <h3>Outstanding</h3><div class="card tw"><table><thead><tr><th>Employee</th><th class="n">Balance to recover</th><th class="n">Recovered each month</th><th></th></tr></thead><tbody>${byEmp.map(x=>`<tr><td>${esc(empName(x.e))}</td><td class="n"><b>${fmt(x.bal)}</b></td><td class="n">${fmt(Math.min(x.inst,x.bal))}</td><td><button class="sec sm" onclick="repayAdv('${esc(x.e)}')">Repaid in cash</button></td></tr>`).join('')||'<tr><td colspan="4" style="color:var(--mut)">Nothing outstanding.</td></tr>'}</tbody></table></div>
+  <h3>All advances</h3><div class="card tw"><table><thead><tr><th>Date</th><th>Employee</th><th class="n">Amount</th><th class="n">Monthly recovery</th><th>Paid from</th><th>Note</th><th></th></tr></thead><tbody>${L.map(a=>`<tr><td>${dmy(a.date)}</td><td>${esc(empName(a.emp))}</td><td class="n">${fmt(a.amount)}</td><td class="n">${fmt(a.inst)}</td><td>${esc(accName(a.acc))}</td><td>${esc(a.note||'')}${attIcon(a.att)}</td><td><button class="sec sm" onclick="editAdv('${esc(a.id)}')">Edit</button></td></tr>`).join('')||'<tr><td colspan="7" style="color:var(--mut)">None yet.</td></tr>'}</tbody></table></div>`}
+function editAdv(id){if(!need('payroll'))return;const a=id?maps.advances.get(id):{emp:'',date:today(),amount:'',inst:'',acc:state.acc||SA('cash'),note:''};if(!a)return;
+  openModal(`<h2>${id?'Edit':'Give'} advance / staff loan</h2><div class="row"><div><label for="avEmp">Employee</label><select id="avEmp">${db.employees.filter(e=>!e.left||e.left>=today()||e.id===a.emp).map(e=>`<option value="${esc(e.id)}" ${e.id===a.emp?'selected':''}>${esc(e.code)} ${esc(e.name)}</option>`).join('')}</select></div>
+  <div><label for="avDate">Date</label><input type="date" id="avDate" value="${esc(a.date)}"></div><div><label for="avAmt">Amount (₹)</label><input type="number" min="0" step="0.01" id="avAmt" value="${esc(a.amount)}"></div>
+  <div><label for="avInst">Recover from salary each month (₹)</label><input type="number" min="0" step="0.01" id="avInst" value="${esc(a.inst)}"></div><div><label for="avAcc">Paid from</label><select id="avAcc">${cbOptions(a.acc)}</select></div>
+  <div style="grid-column:1/-1"><label for="avNote">Note</label><input id="avNote" value="${esc(a.note||'')}"></div></div>${attBox(a.att)}
+  <div id="avErr" class="err"></div><div class="tools"><button onclick="saveAdv('${id?esc(id):''}')">Save</button>${id?`<button class="red" onclick="delAdv('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>`)}
+async function saveAdv(id){if(!need('payroll'))return;const E=m=>{$('#avErr').textContent=m};
+  const o={emp:$('#avEmp').value,date:$('#avDate').value,amount:r2(parseFloat($('#avAmt').value)||0),inst:r2(parseFloat($('#avInst').value)||0),acc:$('#avAcc').value,note:$('#avNote').value.trim(),att:attTake()};
+  if(!o.emp)return E('Choose the employee.');if(!o.date)return E('Enter the date.');if(!(o.amount>0))return E('Enter the amount.');
+  const a0=id&&maps.advances.get(id);if(!await lockGuard(a0&&a0.date<o.date?a0.date:o.date,'staff advance'))return;
+  seedChart();ensureAP();if(a0)Object.assign(a0,o);else addDoc('advances',Object.assign({id:uid(),repays:[],by:curUser.username},o));state.acc=o.acc;save();closeModal();toast('Saved');refresh()}
+async function delAdv(id){if(!need('payroll'))return;const a=maps.advances.get(id);if(!a)return;if(!await lockGuard(a.date,'delete staff advance'))return;if(!await ask('Delete this advance?','Delete'))return;maps.advances.delete(id);db.advances=[...maps.advances.values()];save();closeModal();refresh()}
+function repayAdv(emp){if(!need('payroll'))return;openModal(`<h2>Advance repaid in cash — ${esc(empName(emp))}</h2><div class="row"><div><label for="rpD">Date</label><input type="date" id="rpD" value="${today()}"></div><div><label for="rpA">Amount (₹)</label><input type="number" id="rpA" min="0" step="0.01" value="${advBal(emp)}"></div><div><label for="rpAcc">Received into</label><select id="rpAcc">${cbOptions(state.acc)}</select></div></div><div class="tools"><button onclick="saveRepay('${esc(emp)}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`)}
+async function saveRepay(emp){if(!need('payroll'))return;const d=$('#rpD').value,amt=r2(parseFloat($('#rpA').value)||0);if(!(amt>0)||!d)return;if(!await lockGuard(d,'advance repayment'))return;const a=db.advances.filter(x=>x.emp===emp).sort((x,y)=>String(y.date).localeCompare(x.date))[0];if(!a)return;(a.repays=a.repays||[]).push({id:uid(),date:d,amount:amt,acc:$('#rpAcc').value,by:curUser.username});save();closeModal();toast('Saved');refresh()}
+/* payroll */
+function payHTML(){
+  const m=state.payM||today().slice(0,7),P=maps.payroll.get(m);
+  const top=`<div class="tools" style="align-items:end"><div><label for="payM">Month</label><input type="month" id="payM" value="${m}" onchange="state.payM=this.value;refresh()"></div></div>`;
+  if(!P)return top+`<div class="card"><p>No payroll for ${mLabel(m)} yet.</p><button onclick="preparePay('${m}')">Prepare payroll for ${mLabel(m)}</button><p style="color:var(--mut);font-size:13px">Every employee working in that month gets their fixed monthly salary. You can then change deductions (absence, advance recovery) before paying.</p></div>`;
+  const paid=P.status==='paid',T={g:0,f:0,o:0,a:0,n:0};
+  const rows=P.lines.map((l,i)=>{const n=payNet(l);T.g+=l.gross;T.f+=l.fixed;T.o+=+l.other||0;T.a+=+l.adv||0;T.n+=n;const c=attCount(l.emp,m),ab=c.A+c.HD/2;
+    const inp=(k,v)=>paid?fmt(v):`<input type="number" step="0.01" min="0" style="width:100px" value="${esc(v||0)}" onchange="payEdit('${m}',${i},'${k}',this.value)">`;
+    return`<tr><td><b>${esc(empName(l.emp))}</b><br><small style="color:var(--mut)">${ab?ab+' day(s) absent':''}${c.CL+c.SL?(ab?' · ':'')+(c.CL+c.SL)+' leave':''}</small></td><td class="n">${fmt(l.gross)}</td><td class="n">${fmt(l.fixed)}</td><td class="n">${inp('other',l.other)}${!paid?`<br><input placeholder="reason" style="width:100px;margin-top:3px;font-size:12px" value="${esc(l.why||'')}" onchange="payEdit('${m}',${i},'why',this.value)">`:l.why?`<br><small>${esc(l.why)}</small>`:''}</td><td class="n">${inp('adv',l.adv)}${!paid?`<br><small style="color:var(--mut)">due ${fmt(advBal(l.emp))}</small>`:''}</td><td class="n"><b>${fmt(n)}</b></td><td><button class="sec sm" onclick="payslip('${m}','${esc(l.emp)}')">Payslip</button></td></tr>`}).join('');
+  return top+`<div class="card tw"><table><thead><tr><th>Employee</th><th class="n">Gross</th><th class="n">Fixed deductions</th><th class="n">Other deductions</th><th class="n">Advance recovery</th><th class="n">Net pay</th><th></th></tr></thead><tbody>${rows}</tbody>
+  <tfoot><tr><td><b>Total</b></td><td class="n">${fmt(T.g)}</td><td class="n">${fmt(T.f)}</td><td class="n">${fmt(T.o)}</td><td class="n">${fmt(T.a)}</td><td class="n"><b>${fmt(T.n)}</b></td><td></td></tr></tfoot></table></div>
+  ${paid?`<div class="card"><b>Paid on ${dmy(P.date)}</b> from ${esc(accName(P.acc))} by ${esc(P.paidBy||'')}. Salaries ${money(r2(T.g-T.f-T.o))} posted to ${esc(accName(SALARY))}${T.a?`, ${money(T.a)} recovered from staff advances`:''}.${attIcon(P.att)} ${attLinks(P.att)}<div class="tools"><button class="sec" onclick="payRegister('${m}')">Print salary register</button><button class="sec" onclick="unpayPay('${m}')">Undo payment</button></div></div>`
+  :`<div class="card"><div class="row"><div><label for="ppDate">Payment date</label><input type="date" id="ppDate" value="${mEnd(m+'-01')<today()?mEnd(m+'-01'):today()}"></div><div><label for="ppAcc">Paid from</label><select id="ppAcc">${cbOptions(state.acc)}</select></div></div>${attBox(P.att)}
+   <div class="tools"><button onclick="payPay('${m}')">Pay & post to accounts</button><button class="sec" onclick="refreshPay('${m}')">Refresh from employee records</button><button class="sec" onclick="payRegister('${m}')">Print salary register</button><button class="red" onclick="delPay('${m}')">Delete draft</button></div></div>`}`;
+}
+const payNet=l=>r2(l.gross-l.fixed-(+l.other||0)-(+l.adv||0));
+function payLines(m){return db.employees.filter(e=>empAct(e,m)).sort((a,b)=>String(a.code).localeCompare(b.code)).map(e=>{const bal=advBal(e.id);return{emp:e.id,basic:+e.basic||0,allow:(e.allow||[]).map(x=>({...x})),ded:(e.ded||[]).map(x=>({...x})),gross:empGross(e),fixed:sumAmt(e.ded),other:0,why:'',adv:r2(Math.max(0,Math.min(advInst(e.id),bal)))}})}
+function preparePay(m){if(!need('payroll'))return;if(maps.payroll.get(m))return;addDoc('payroll',{id:m,month:m,status:'draft',lines:payLines(m),by:curUser.username});save();refresh()}
+function refreshPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;const old=new Map(P.lines.map(l=>[l.emp,l]));P.lines=payLines(m).map(l=>{const o=old.get(l.emp);return o?Object.assign(l,{other:o.other,why:o.why,adv:o.adv}):l});save();refresh()}
+function payEdit(m,i,k,v){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;const l=P.lines[i];if(k==='why')l.why=v;else l[k]=r2(Math.max(0,parseFloat(v)||0));if(k==='adv'&&l.adv>advBal(l.emp)+(P.status==='paid'?l.adv:0))toast('That is more than the advance balance');if(payNet(l)<0)toast('Net pay is below zero for '+empName(l.emp));save();refresh()}
+async function payPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m),d=$('#ppDate').value,acc=$('#ppAcc').value;if(!P||!d)return;
+  if(P.lines.some(l=>payNet(l)<0)){toast('Net pay is below zero for someone. Correct the deductions first.');return}
+  const tot=r2(P.lines.reduce((s,l)=>s+payNet(l),0));if(!await lockGuard(d,'payroll '+mLabel(m)))return;
+  if(!await ask(`Pay ${money(tot)} net salary for ${mLabel(m)} from ${accName(acc)} on ${dmy(d)} and post it to the accounts?`,'Pay & post'))return;
+  seedChart();ensureAP();Object.assign(P,{status:'paid',date:d,acc,paidBy:curUser.username,paidOn:new Date().toISOString(),att:attTake()});state.acc=acc;save();toast('Payroll paid and posted');refresh()}
+async function unpayPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status!=='paid')return;if(!await lockGuard(P.date,'undo payroll '+mLabel(m)))return;if(!await ask(`Undo the payment of ${mLabel(m)} payroll? Its accounting entry is removed and it becomes a draft again.`,'Undo payment'))return;P.status='draft';delete P.date;save();refresh()}
+async function delPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;if(!await ask('Delete this draft payroll?','Delete'))return;maps.payroll.delete(m);db.payroll=[...maps.payroll.values()];save();refresh()}
+function payslip(m,emp){const P=maps.payroll.get(m),l=P&&P.lines.find(x=>x.emp===emp),e=maps.employees.get(emp);if(!l||!e)return;const c=attCount(emp,m);
+  const R=(a,b)=>`<tr><td>${esc(a)}</td><td style="text-align:right">${fmt(b)}</td></tr>`;
+  showDoc(`${head()}<h3>PAYSLIP — ${mLabel(m).toUpperCase()}</h3><p><b>${esc(e.name)}</b> (${esc(e.code)}) · ${esc(e.desig||'')}<br>Joined ${dmy(e.join)}${e.bankAc?' · Bank A/c '+esc(e.bankAc):''}${e.pan?' · PAN '+esc(e.pan):''}<br>Attendance: present ${c.P+c.HD/2}, absent ${c.A+c.HD/2}, leave ${c.CL+c.SL}</p>
+  <table style="width:100%;border-collapse:collapse"><tr><th>Earnings</th><th>₹</th></tr>${R('Basic salary',l.basic)}${(l.allow||[]).map(x=>R(x.n,x.a)).join('')}<tr><td><b>Gross</b></td><td style="text-align:right"><b>${fmt(l.gross)}</b></td></tr>
+  <tr><th>Deductions</th><th>₹</th></tr>${(l.ded||[]).map(x=>R(x.n,x.a)).join('')}${+l.other?R('Other'+(l.why?' ('+l.why+')':''),l.other):''}${+l.adv?R('Advance recovery',l.adv):''}<tr><td><b>Net pay</b></td><td style="text-align:right"><b>${fmt(payNet(l))}</b></td></tr></table>
+  <p>${P.status==='paid'?'Paid on '+dmy(P.date):'Not paid yet'}</p><p style="margin-top:40px">Employee signature ____________________ &nbsp;&nbsp; Authorised signatory ____________________</p>`,'payslip-'+e.code+'-'+m+'.html')}
+function payRegister(m){const P=maps.payroll.get(m);if(!P)return;let T=[0,0,0,0,0];
+  showDoc(`${head()}<h3>SALARY REGISTER — ${mLabel(m).toUpperCase()}</h3><table style="width:100%;border-collapse:collapse"><tr><th>Employee</th><th>Gross</th><th>Fixed ded.</th><th>Other ded.</th><th>Advance</th><th>Net pay</th><th>Signature</th></tr>${P.lines.map(l=>{const n=payNet(l);T[0]+=l.gross;T[1]+=l.fixed;T[2]+=+l.other||0;T[3]+=+l.adv||0;T[4]+=n;return`<tr><td>${esc(empName(l.emp))}</td><td style="text-align:right">${fmt(l.gross)}</td><td style="text-align:right">${fmt(l.fixed)}</td><td style="text-align:right">${fmt(l.other||0)}</td><td style="text-align:right">${fmt(l.adv||0)}</td><td style="text-align:right">${fmt(n)}</td><td></td></tr>`}).join('')}
+  <tr><td><b>Total</b></td>${T.map(x=>`<td style="text-align:right"><b>${fmt(x)}</b></td>`).join('')}<td></td></tr></table>${P.status==='paid'?`<p>Paid on ${dmy(P.date)} from ${esc(accName(P.acc))}</p>`:''}`,'salary-register-'+m+'.html')}
+function hrEntries(){
+  const E=[];
+  for(const a of db.advances){E.push({k:'adv:'+a.id,date:a.date,ref:'ADV',narr:'Staff advance — '+empName(a.emp),lines:[{a:STAFFADV,dr:r2(+a.amount||0),cr:0},{a:a.acc||SA('cash'),dr:0,cr:r2(+a.amount||0)}]});
+    for(const r of a.repays||[])E.push({k:'advr:'+r.id,date:r.date,ref:'ADV',narr:'Staff advance repaid — '+empName(a.emp),lines:[{a:r.acc||SA('cash'),dr:r2(+r.amount||0),cr:0},{a:STAFFADV,dr:0,cr:r2(+r.amount||0)}]})}
+  for(const P of db.payroll){if(P.status!=='paid')continue;const sal=r2(P.lines.reduce((s,l)=>s+l.gross-l.fixed-(+l.other||0),0)),adv=r2(P.lines.reduce((s,l)=>s+(+l.adv||0),0)),net=r2(sal-adv);
+    const L=[{a:SALARY,dr:sal,cr:0},{a:P.acc||SA('cash'),dr:0,cr:net}];if(adv)L.push({a:STAFFADV,dr:0,cr:adv});E.push({k:'pay:'+P.id,date:P.date,ref:'SAL',narr:'Salaries '+mLabel(P.month),lines:L})}
+  return E;
+}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -1583,7 +1884,7 @@ function nextLoanNo(){ // never reuse a number even if two devices issue loans a
 function addTxn(l,t){t.id=uid();if(curUser)t.by=curUser.username;l.txns.push(t);return t}
 
 /* ============ ROUTER ============ */
-const NAV=[['dash','Dashboard'],['newloan','New Loan'],['loans','Loans'],['customers','Customers'],['overdue','Overdue & Auction'],['stock','Stock Book'],['repledge','Repledge'],['accounts','Accounts'],['reports','Reports'],['setup','Settings']];
+const NAV=[['dash','Dashboard'],['newloan','New Loan'],['loans','Loans'],['customers','Customers'],['overdue','Overdue & Auction'],['stock','Stock Book'],['repledge','Repledge'],['hr','Staff / HR'],['accounts','Accounts'],['reports','Reports'],['setup','Settings']];
 const curPage=()=>{const p=(location.hash||'#dash').slice(1);return PAGES[p]?p:'dash'};
 function banner(){
   let h=localBanner();
@@ -2161,17 +2462,17 @@ function overdue(){
 // so the books always match the loan ledger. Interest is accrued (receivable) at each report date: see periodEntries().
 const DEFAULT_CHART=[
  ['cash','1000','Cash in Hand','asset','cash'],['bank1','1010','Bank Account 1','asset','bank'],
- ['loans','1100','Gold Loans Outstanding (Principal)','asset',''],['intrec','1110','Interest & Penal Receivable','asset',''],['prepaid','1200','Prepaid Expenses','asset',''],
- ['furn','1500','Furniture & Equipment','asset',''],
+ ['loans','1100','Gold Loans Outstanding (Principal)','asset',''],['intrec','1110','Interest & Penal Receivable','asset',''],['prepaid','1200','Prepaid Expenses','asset',''],['staffadv','1300','Staff Advances & Loans','asset',''],
+ ['furn','1500','Furniture & Equipment','asset','fixed'],['comp','1510','Computers & Electronics','asset','fixed'],['safe','1520','Safe, Strong Room & Security Equipment','asset','fixed'],['vehicle','1530','Vehicles','asset','fixed'],['accdep','1590','Accumulated Depreciation','asset',''],
  ['borrow','2000','Repledge / Gold Loan Borrowings','liability',''],['intpay','2100','Interest Payable on Borrowings','liability',''],
  ['surplus','2200','Auction Surplus Payable to Customers','liability',''],['ap','2300','Accounts Payable (Sundry Creditors)','liability',''],['suspense','2900','Suspense (old cash book entries)','liability',''],
  ['capital','3000','Capital','equity',''],['reserve','3100','Reserves & Retained Earnings','equity',''],
  ['intinc','4000','Interest Income - Gold Loans','income',''],['peninc','4010','Penal Interest Income','income',''],
- ['feeinc','4020','Processing Fee Income','income',''],['othinc','4900','Other Income','income',''],
+ ['feeinc','4020','Processing Fee Income','income',''],['othinc','4900','Other Income','income',''],['assetgain','4910','Profit / Loss on Sale of Assets','income',''],
  ['intexp','5000','Interest Expense - Repledge Borrowings','expense',''],['salary','5010','Salaries & Wages','expense',''],
  ['rent','5020','Rent','expense',''],['office','5030','Office & Administrative Expenses','expense',''],
  ['power','5040','Electricity & Utilities','expense',''],['bankchg','5050','Bank Charges','expense',''],
- ['security','5060','Security & Insurance','expense',''],['loss','5070','Auction Loss & Bad Debts','expense','']];
+ ['security','5060','Security & Insurance','expense',''],['loss','5070','Auction Loss & Bad Debts','expense',''],['deprexp','5080','Depreciation','expense','']];
 const TYPES=[['asset','Assets'],['liability','Liabilities'],['equity','Capital & Reserves'],['income','Income'],['expense','Expenses']];
 const DRSIDE=t=>t==='asset'||t==='expense';
 const SA=k=>'a_'+k;
@@ -2214,7 +2515,7 @@ function buildEntries(){
     if(t.type==='repay')E.push({k:'r:'+t.id,date:t.date,ref:'RP',narr:'Repledge principal repaid — '+n,lines:[JL(SA('borrow'),t.amount),JL(cb,-t.amount)]});
     if(t.type==='interest')E.push({k:'r:'+t.id,date:t.date,ref:'RP',narr:'Repledge interest paid — '+n,lines:[JL(SA('intpay'),t.amount),JL(cb,-t.amount)]});
   }
-  for(const e of ppEntries())E.push(e);
+  for(const e of ppEntries())E.push(e);for(const e of faEntries())E.push(e);for(const e of hrEntries())E.push(e);
   return E.sort((a,b)=>a.date.localeCompare(b.date));
 }
 // Interest receivable and income on accrual basis, cumulative from the start up to day d.
@@ -2265,11 +2566,11 @@ function rpCalc(r,d){
 /* ============ ACCOUNTS PAGE ============ */
 function accounts(){
   if(can('accounts')&&boot==='ready'&&ensureAP()){syncAPOpen();save()}
-  const full=can('v_accounts')||can('accounts'),tabs=[...(full?[['chart','Chart of accounts'],['vouch','Vouchers'],['parties','Parties (payable)'],['prepaid','Prepaid expenses']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])];
+  const full=can('v_accounts')||can('accounts'),tabs=[...(full?[['chart','Chart of accounts'],['vouch','Vouchers'],['parties','Parties (payable)'],['prepaid','Prepaid expenses'],['fa','Fixed assets']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])];
   if(!tabs.length)return'<div class="warn">Your login cannot open this page. Ask an administrator.</div>';
   const t=tabs.some(x=>x[0]===state.acTab)?state.acTab:tabs[0][0];
   const B=(k,l)=>`<button class="${t===k?'':'sec'}" onclick="state.acTab='${k}';refresh()">${l}</button>`;
-  return`<h2>Accounts</h2><div class="tools">${tabs.map(x=>B(x[0],x[1])).join('')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():t==='stmt'?cbStatementHTML():t==='recon'?reconHTML():t==='close'?closingHTML():vouchHTML()}`;
+  return`<h2>Accounts</h2><div class="tools">${tabs.map(x=>B(x[0],x[1])).join('')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():t==='stmt'?cbStatementHTML():t==='recon'?reconHTML():t==='close'?closingHTML():t==='fa'?faHTML():vouchHTML()}`;
 }
 function chartHTML(){
   const bal=balances(today()),A=accts();
@@ -2332,7 +2633,7 @@ function vouchTable(){
   const f=state.vF||'all',q=(state.vQ||'').toLowerCase();
   const L=allVouchers().filter(v=>(f==='all'||v.k===f)&&(!q||(v.no+' '+v.type+' '+v.narr+' '+v.txt).toLowerCase().includes(q)));
   return`<div class="card tw"><table><thead><tr><th>Date</th><th>No</th><th>Type</th><th>Ledger / accounts</th><th>Narration</th><th class="n">Amount</th><th></th></tr></thead><tbody>${
-  L.slice(0,300).map(v=>`<tr><td>${dmy(v.date)}</td><td>${esc(v.no)}</td><td>${esc(v.type)}</td><td>${v.acc}</td><td style="white-space:normal;min-width:160px">${esc(v.narr)}</td><td class="n">${fmt(v.amt)}</td><td>
+  L.slice(0,300).map(v=>`<tr><td>${dmy(v.date)}</td><td>${esc(v.no)}</td><td>${esc(v.type)}</td><td>${v.acc}</td><td style="white-space:normal;min-width:160px">${esc(v.narr)}${(()=>{const x=v.k==='m'?maps.vouchers.get(v.id):v.k==='pp'?maps.prepaids.get(v.id):null;return x&&x.att&&x.att.length?'<br><small>'+attLinks(x.att)+'</small>':''})()}</td><td class="n">${fmt(v.amt)}</td><td>
    <button class="sm" onclick="editEntry('${v.k}','${esc(v.id)}','${esc(v.tid||'')}')">Edit</button>${v.k==='m'?` <button class="sec sm" onclick="printVoucher('${esc(v.id)}')">Show</button> <button class="red sm" onclick="delVoucher('${esc(v.id)}')">✕</button>`:''}</td></tr>`).join('')||'<tr><td colspan="7" style="color:var(--mut)">No vouchers match.</td></tr>'}</tbody></table></div>${L.length>300?`<small style="color:var(--mut)">Showing the newest 300 of ${L.length}. Use search to find older ones.</small>`:''}`;
 }
 function editEntry(k,id,tid){if(k==='pp')return editPrepaid(id);if(k==='m'){const v=maps.vouchers.get(id);if(v)newVoucher(v.type,id)}else if(k==='l')editLoanTxn(id,tid);else editRpTxn(id,tid)}
@@ -2363,7 +2664,7 @@ function newVoucher(type,id){if(!need('accounts'))return;
     body=`<div class="tw"><table><thead><tr><th>Account</th><th>Party (for Accounts Payable)</th><th class="n">Debit</th><th class="n">Credit</th></tr></thead><tbody>${Array.from({length:n},(_,i)=>{const x=L[i]||{};return`<tr><td><select id="jA${i}" aria-label="Account ${i+1}"><option value="">—</option>${accOptions(x.a||'')}</select></td><td><select id="jP${i}" aria-label="Party ${i+1}">${partyOptions(x.p||'')}</select></td><td><input id="jD${i}" aria-label="Debit ${i+1}" type="number" step="0.01" min="0" style="width:110px" value="${x.dr||''}"></td><td><input id="jC${i}" aria-label="Credit ${i+1}" type="number" step="0.01" min="0" style="width:110px" value="${x.cr||''}"></td></tr>`}).join('')}</tbody></table></div>`;
   }
   openModal(`<h2>${v?'Edit':'New'} ${esc(VT[type][1])} voucher${v?' '+esc(v.no):''}</h2><div class="row"><div><label for="vDate">Date</label><input id="vDate" type="date" value="${v?v.date:today()}"></div><div style="grid-column:span 2"><label for="vNarr">Narration</label><input id="vNarr" value="${esc(v?v.narr||'':'')}"></div></div>${body}
-  <div id="vErr" class="err"></div><div class="tools"><button onclick="saveVoucher('${type}','${v?esc(v.id):''}')">${v?'Save changes':'Save voucher'}</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+  ${attBox(v&&v.att)}<div id="vErr" class="err"></div><div class="tools"><button onclick="saveVoucher('${type}','${v?esc(v.id):''}')">${v?'Save changes':'Save voucher'}</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
 async function saveVoucher(type,id){if(!need('accounts'))return;
   const e=m=>{$('#vErr').textContent=m};
@@ -2380,10 +2681,10 @@ async function saveVoucher(type,id){if(!need('accounts'))return;
     else{const cb=$('#vCb').value,ac=$('#vAc').value,p=ac===AP?$('#vParty').value:'';if(ac===AP&&!p)return e('Choose the party.');lines=type==='payment'?[{a:ac,dr:amt,cr:0},{a:cb,dr:0,cr:amt}]:[{a:cb,dr:amt,cr:0},{a:ac,dr:0,cr:amt}];if(p)lines.forEach(x=>{if(x.a===AP)x.p=p});state.acc=cb}
   }
   seedChart();ensureAP();
-  if(id){const v=maps.vouchers.get(id);if(!v)return e('This voucher no longer exists.');Object.assign(v,{type,date,narr,lines,editedBy:curUser?curUser.username:''});save();closeModal();toast('Voucher '+v.no+' updated');refresh();return}
+  if(id){const v=maps.vouchers.get(id);if(!v)return e('This voucher no longer exists.');Object.assign(v,{type,date,narr,lines,att:attTake(),editedBy:curUser?curUser.username:''});save();closeModal();toast('Voucher '+v.no+' updated');refresh();return}
   const pre=VT[type][0],nums=db.vouchers.filter(v=>v.type===type).map(v=>parseInt(String(v.no).replace(/\D/g,''))||0);
   const no=pre+'-'+String((nums.length?Math.max(...nums):0)+1).padStart(4,'0');
-  addDoc('vouchers',{id:uid(),no,type,date,narr,lines,by:curUser?curUser.username:''});save();closeModal();toast('Voucher '+no+' saved');refresh();
+  addDoc('vouchers',{id:uid(),no,type,date,narr,lines,att:attTake(),by:curUser?curUser.username:''});save();closeModal();toast('Voucher '+no+' saved');refresh();
 }
 
 /* ---- loan and repledge entries: change ledger / note, undo the latest ---- */
@@ -2951,6 +3252,9 @@ async function exportExcel(){if(!need('export'))return;
   add('Vouchers',[['Voucher no','Type','Date','Account','Party','Debit','Credit','Narration'],...db.vouchers.flatMap(v=>(v.lines||[]).map(x=>[v.no,(VT[v.type]||['',''])[1],v.date,accName(x.a),x.p?partyName(x.p):'',+x.dr||0,+x.cr||0,v.narr||'']))]);
   add('Parties',[['Party','Phone','GSTIN / PAN','Address','Opening payable','Bills','Paid','Balance payable today'],...db.parties.map(p=>{const b=partyBal(p.id);return[p.name,p.phone||'',p.gstin||'',p.addr||'',b.open,b.bills,b.paid,b.bal]})]);
   add('Prepaid expenses',[['Description','Expense account','Paid on','Amount','First month','Months','Per month','Charged so far','Still prepaid today'],...db.prepaids.map(q=>{const s=ppStatus(q,td);return[q.name,accName(q.exp),q.paid,+q.amount||0,q.start,s.n,s.each,s.alloc,s.left]})]);
+  add('Fixed assets',[['Code','Asset','Category','Location','Bought','Cost','Method','Life (years)','Residual','Accumulated depreciation today','Book value today','Sold / written off'],...db.fixedassets.map(a=>{const s=faStatus(a,td);return[a.code,a.name,accName(a.cat),a.loc||'',a.date,+a.cost||0,a.method==='wdv'?'WDV '+faRate(a)+'%':'Straight line',+a.life||0,+a.residual||0,s.acc,s.bv,a.disp?a.disp.date:'']})]);
+  if(can('hr'))add('Employees',[['Code','Name','Designation','Department','Phone','Joined','Left','Aadhaar / ID','PAN','Bank','Account no','IFSC',...(can('payroll')?['Gross salary','Fixed deductions','Advance balance']:[])],...db.employees.map(e=>[e.code,e.name,e.desig||'',e.dept||'',e.phone||'',e.join,e.left||'',e.idno||'',e.pan||'',e.bank||'',e.bankAc||'',e.ifsc||'',...(can('payroll')?[empGross(e),sumAmt(e.ded),advBal(e.id)]:[])])]);
+  if(can('payroll'))add('Payroll',[['Month','Status','Paid on','Employee','Gross','Fixed deductions','Other deductions','Advance recovery','Net pay'],...db.payroll.flatMap(P=>P.lines.map(l=>[P.month,P.status,P.date||'',empName(l.emp),l.gross,l.fixed,+l.other||0,+l.adv||0,payNet(l)]))]);
   const B=balances(td);
   add('Chart of accounts',[['Code','Account','Type','Cash / bank','Opening balance','Balance today (Dr + / Cr −)'],...accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>[a.code,a.name,a.type,a.kind||'',+a.open||0,r2(B.get(a.id)||0)])]);
   add('Trial balance',[['Code','Account','Debit','Credit'],...accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>{const b=r2(B.get(a.id)||0);return b?[a.code,a.name,b>0?b:'',b<0?-b:'']:null}).filter(Boolean)]);
@@ -3042,7 +3346,7 @@ async function importBackup(f){if(!need('admin'))return;
   }catch(e){say('Import stopped: '+((e&&e.message)||e)+'. What was imported so far is kept; run it again to finish.');save()}
 }
 
-const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,accounts,reports,setup};
+const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,hr,accounts,reports,setup};
 const AFTER={newloan:()=>{renderItems();if(draft.schemeId&&$('#nScheme'))applyScheme();calcNew();renderPhotos()}};
 route();
 start();
