@@ -1137,7 +1137,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='18-12-2026 18:45';
+const APP_BUILD='18-12-2026 19:00';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -2359,15 +2359,16 @@ function useQRDetails(){const o=qrLast;if(!o)return;const set=(id,v)=>{const e=$
   if($('#nIdType'))$('#nIdType').value='Aadhaar';toast('Filled the empty fields. Type the full Aadhaar number yourself.')}
 function qrCertCard(){const L=db.settings.qrCerts||[];
   return`<div class="card"><h3 style="margin-top:0">Aadhaar QR verification certificate</h3>
-  <p style="margin-top:0">To check the digital signature on Aadhaar Secure QR codes, add UIDAI's public certificate for Secure QR (a <b>.cer</b> file) from UIDAI's website, uidai.gov.in, under Developer section › Data and downloads › UIDAI certificate details. You can add more than one, for older and newer cards.</p>
+  <p style="margin-top:0">To check the digital signature on Aadhaar Secure QR codes, add UIDAI's public certificates (<b>.cer</b> files) from <a href="https://uidai.gov.in/en/data-and-download" target="_blank" rel="noopener">UIDAI's Data and Downloads page</a>, section UIDAI Certificate Details. Cards are signed with different keys depending on when they were printed, so add all of these: from <b>Secure QR Code certificates</b>, uidai_12_06_18_cer.cer and uidai_prod_cdup.cer; from <b>UIDAI Digital Signature certificates</b>, uidai_auth_sign_prod.cer, uidai_auth_sign_prod_2023.cer and uidai_auth_sign_Prod_2026.cer, and any newer one UIDAI adds there. You can select several files at once.</p>
   ${L.length?`<table><tbody>${L.map((c,i)=>`<tr><td>${esc(c.name)}</td><td>added ${dmy(c.added)}</td><td><button class="red sm" onclick="db.settings.qrCerts.splice(${i},1);save();route()">Remove</button></td></tr>`).join('')}</tbody></table>`:'<div style="color:var(--mut)">No certificate added yet. Scanned QR codes are read but their signature is not checked.</div>'}
-  <div class="tools"><label class="sec sm" style="cursor:pointer;padding:6px 12px;border:1px solid var(--line,#ccc);border-radius:8px">Add certificate<input type="file" accept=".cer,.crt,.pem" style="display:none" onchange="addQRCert(this.files[0])"></label></div></div>`}
-async function addQRCert(f){if(!need('admin')||!f)return;
-  try{const buf=new Uint8Array(await f.arrayBuffer()),txt=new TextDecoder().decode(buf),der=/BEGIN CERTIFICATE/.test(txt)?certBytes(txt):buf;
+  <div class="tools"><label class="sec sm" style="cursor:pointer;padding:6px 12px;border:1px solid var(--line,#ccc);border-radius:8px">Add certificate<input type="file" accept=".cer,.crt,.pem" multiple style="display:none" onchange="addQRCerts(this.files)"></label></div></div>`}
+async function addQRCerts(files){if(!need('admin')||!files||!files.length)return;
+  let ok=0;const bad=[],L=db.settings.qrCerts=db.settings.qrCerts||[];
+  for(const f of files){try{const buf=new Uint8Array(await f.arrayBuffer()),txt=new TextDecoder().decode(buf),der=/BEGIN CERTIFICATE/.test(txt)?certBytes(txt):buf;
     await crypto.subtle.importKey('spki',derSPKI(der),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
-    let b='';der.forEach(x=>b+=String.fromCharCode(x));
-    db.settings.qrCerts=(db.settings.qrCerts||[]).concat({name:f.name,b64:btoa(b),added:today()});save();toast('Certificate added');route()}
-  catch(e){toast('That file is not a certificate this app can use')}}
+    let b='';der.forEach(x=>b+=String.fromCharCode(x));const b64=btoa(b);
+    if(!L.some(c=>c.b64===b64)){L.push({name:f.name,b64,added:today()});ok++}}catch(e){bad.push(f.name)}}
+  if(ok)save();toast((ok?ok+' certificate'+(ok>1?'s':'')+' added. ':'')+(bad.length?'Not a usable certificate: '+bad.join(', '):''));route()}
 // Customer on a new loan: search by name, phone or ID number, or add a new customer. #nCust holds the chosen id.
 function custLabel(id){const c=id&&getCust(id);return c?c.name+(c.phone?' — '+c.phone:''):''}
 const maskId=n=>{n=String(n||'').replace(/\s/g,'');return n.length>4?'XXXX '+n.slice(-4):n};
