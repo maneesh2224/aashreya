@@ -15,10 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Read the rate
+        timeout-minutes: 8
         run: |
           cat > /tmp/akgsma_rate.py <<'PYEOF'
           # Reads today's rate from akgsma.com and writes gold-rate.json next to the app (run by GitHub Actions).
-          import json, re, sys, html, datetime, urllib.request
+          import json, re, sys, time, html, datetime, urllib.request
           URL = 'https://www.akgsma.com/'
           def parse(page):
               t = html.unescape(re.sub(r'<[^>]+>', ' ', page))
@@ -33,12 +34,29 @@ jobs:
               k22 = num(r'22\s*K\s*916'); k18 = num(r'18\s*K\s*750'); ag = num(r'(?<!925 Hall Marked )Silver')
               if not k22 or not (3000 < k22 < 100000): raise ValueError('22K rate not found or out of range: %r' % k22)
               return {'date': d, 'k22': k22, 'k18': k18, 'silver': ag, 'source': 'akgsma.com'}
+          def fetch(tries=4, wait=30):
+              # akgsma.com sometimes doesn't answer GitHub's runners, so try a few times before giving up.
+              req = urllib.request.Request(URL, headers={'User-Agent': 'Mozilla/5.0 (AASHREYA FINANCE gold loan app; daily rate)'})
+              for i in range(1, tries + 1):
+                  try:
+                      return urllib.request.urlopen(req, timeout=30).read().decode('utf-8', 'replace')
+                  except Exception as e:
+                      print('try %d of %d: could not reach akgsma.com: %s' % (i, tries, e))
+                      if i < tries: time.sleep(wait)
+              # Still unreachable. If today's rate is already saved, keep it and don't fail the run.
+              today = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=5, minutes=30)).date().isoformat()
+              try: saved = json.load(open('gold-rate.json')).get('date')
+              except Exception: saved = None
+              if saved == today:
+                  print('::warning::akgsma.com could not be reached; keeping the rate already saved for %s' % today)
+                  sys.exit(0)
+              print('::error::akgsma.com could not be reached and today\'s rate (%s) is not saved yet (saved: %s)' % (today, saved))
+              sys.exit(1)
           if __name__ == '__main__':
               if len(sys.argv) > 1 and sys.argv[1] == '--file':
                   page = open(sys.argv[2], encoding='utf-8', errors='replace').read()
               else:
-                  req = urllib.request.Request(URL, headers={'User-Agent': 'Mozilla/5.0 (AASHREYA FINANCE gold loan app; daily rate)'})
-                  page = urllib.request.urlopen(req, timeout=60).read().decode('utf-8', 'replace')
+                  page = fetch()
               r = parse(page)
               r['fetched'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
               try: old = json.load(open('gold-rate.json'))
