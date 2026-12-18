@@ -737,7 +737,7 @@ async function scanCopies(){
 }
 function photosMissing(){
   if(db.settings.logo&&!photoURLs.has(db.settings.logo))return true;
-  return db.customers.some(c=>(c.photo&&!photoURLs.has(c.photo))||(c.idPhoto&&!photoURLs.has(c.idPhoto)))||db.loans.some(l=>(l.photos||[]).some(p=>!photoURLs.has(p)));
+  return db.customers.some(c=>(c.photo&&!photoURLs.has(c.photo))||docIds(c).some(p=>!photoURLs.has(p)))||db.loans.some(l=>(l.photos||[]).some(p=>!photoURLs.has(p)));
 }
 async function loadNewPhotos(){ // photos saved on other computers arrive by themselves; pick up the new ones
   if(!photosH)return 0;photoScanAt=Date.now();let n=0;
@@ -1137,7 +1137,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='18-12-2026 18:00';
+const APP_BUILD='18-12-2026 18:45';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -2121,8 +2121,8 @@ function dash(){
   const td=today();
   let colIn=0;db.loans.forEach(l=>l.txns.forEach(t=>{if(t.date===td&&['payment','renew','close','auction','fee'].includes(t.type))colIn+=t.amount}));
   const soon=act.filter(l=>!isOverdue(l)&&days(td,l.maturity)<=7).sort((a,b)=>a.maturity.localeCompare(b.maturity));
-  const fm=firstMonthDue(td,state.fmDays||5);
-  return`<h2>Dashboard</h2>${goldRateCard()}${backupReminder()}
+  const fm=firstMonthDue(td,state.fmDays||5),bd=birthdaysAhead(td,state.bdDays??7),bdToday=bd.filter(x=>!x.left);
+  return`<h2>Dashboard</h2>${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the list below.</div>`:''}${goldRateCard()}${backupReminder()}
   ${db.settings.gold24>0?'':`<div class="warn"><b>Set today's gold rate first.</b> Open <a href="#setup">Settings</a> and enter the 24K gold rate per gram so loan values can be calculated.</div>`}
   <div class="grid">
    <div class="stat"><span>Active loans</span><b>${act.length}</b></div>
@@ -2133,6 +2133,7 @@ function dash(){
    <div class="stat"><span>Collected today</span><b>${money(colIn)}</b></div>
    <div class="stat"><span>Packets not verified</span><b>${act.filter(l=>((l.packet||{}).ver||'pending')!=='verified').length}</b></div>
   </div>
+  <h3>Customer birthdays ${(state.bdDays??7)?'within '+(state.bdDays??7)+' days':'today'} (${bd.length})</h3>${birthdayTable(bd)}
   <h3>First month interest due within ${state.fmDays||5} days (${fm.length})</h3>${firstMonthTable(fm)}
   <h3>Overdue (${od.length})</h3>${loanTable(od.sort((a,b)=>a.maturity.localeCompare(b.maturity)).slice(0,10))}
   <h3>Maturing within 7 days (${soon.length})</h3>${loanTable(soon)}`;
@@ -2143,6 +2144,30 @@ function firstMonthDue(td,n){const out=[];for(const l of db.loans){if(!live(l))c
   if(l.cycN||(l.txns||[]).some(t=>['payment','renew','close','auction','writeoff'].includes(t.type)))continue;
   const due=addDays(l.date,30),left=days(td,due);if(left<0||left>n)continue;out.push({l,due,left})}
   return out.sort((a,b)=>a.due.localeCompare(b.due)||String(a.l.no).localeCompare(b.l.no))}
+// Customer birthdays coming up (date of birth saved on the customer). 29 February counts as 28 February in other years.
+function nextBirthday(dob,td){
+  const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(dob||'');if(!m)return null;
+  const at=y=>{let d=+m[3];if(m[2]==='02'&&d===29&&!(y%4===0&&(y%100!==0||y%400===0)))d=28;return y+'-'+m[2]+'-'+String(d).padStart(2,'0')};
+  const y=+td.slice(0,4);let b=at(y);if(b<td)b=at(y+1);return b;
+}
+function birthdaysAhead(td,n){const out=[];for(const c of db.customers){const b=nextBirthday(c.dob,td);if(!b)continue;const left=days(td,b);if(left<=n)out.push({c,b,left,age:+b.slice(0,4)-+c.dob.slice(0,4)})}
+  return out.sort((a,b)=>a.left-b.left||String(a.c.name).localeCompare(b.c.name))}
+function birthdayMsg(name){const co=db.settings.company||'AASHREYA FINANCE';
+  return`Dear ${name},
+Wishing you a very happy birthday and a wonderful year ahead!
+With warm regards from ${co}.
+
+പ്രിയ ${name},
+ഹൃദയം നിറഞ്ഞ ജന്മദിനാശംസകൾ! സന്തോഷവും ഐശ്വര്യവും നിറഞ്ഞ ഒരു വർഷം ആശംസിക്കുന്നു.
+${co}`}
+function birthdayTable(L){
+  const sel=`<select aria-label="Days ahead" style="width:auto;display:inline-block;padding:3px 6px;margin-left:6px" onchange="state.bdDays=+this.value;refresh()">${[0,3,7,15,30].map(n=>`<option value="${n}" ${n===(state.bdDays??7)?'selected':''}>${n?'next '+n+' days':'today only'}</option>`).join('')}</select>`;
+  const noDob=db.customers.filter(c=>!c.dob).length;
+  if(!L.length)return`<div class="card" style="color:var(--mut)">No customer birthday ${state.bdDays===0?"today":"in the next "+(state.bdDays??7)+" days"}.${noDob?` ${noDob} customer${noDob>1?'s have':' has'} no date of birth saved; add it from Customers › Edit.`:''} ${sel}</div>`;
+  return`<div style="margin:-4px 0 6px;color:var(--mut);font-size:13px">WhatsApp opens with a birthday message ready to send. ${sel}</div>
+  <div class="card tw${L.length>12?' sb':''}"><table><thead><tr><th>Birthday</th><th>Customer</th><th class="n">Turns</th><th>Contact</th></tr></thead><tbody>${L.map(({c,b,left,age})=>{const w=waNum(c.phone),msg=encodeURIComponent(birthdayMsg(c.name));
+    return`<tr><td><b>${dmy(b).slice(0,5)}</b><br><small style="color:${left?'var(--mut)':'var(--red)'}">${left===0?'Today':left===1?'Tomorrow':'in '+left+' days'}</small></td><td>${esc(c.name)}</td><td class="n">${age>0&&age<130?age:''}</td>
+    <td>${c.phone?`<a href="tel:${esc(String(c.phone).replace(/[^\d+]/g,''))}">📞 ${esc(c.phone)}</a>${w?` &nbsp;<a href="https://wa.me/${w}?text=${msg}" target="_blank" rel="noopener">WhatsApp wishes</a>`:''}`:'<small style="color:var(--mut)">No phone</small>'}</td></tr>`}).join('')}</tbody></table></div>`}
 // Reminder sent to the customer on WhatsApp: English, then Malayalam.
 function firstMonthMsg(no,prin,iv,due){const co=db.settings.company||'AASHREYA FINANCE';
   return`Dear Sir / Madam,
@@ -2195,7 +2220,7 @@ function loans(){
 
 /* ============ NEW LOAN ============ */
 let draft=null;
-function newDraft(){(draft&&[draft.custPhoto,draft.idPhoto,...(draft.orn||[])]||[]).forEach(p=>p&&p.url&&URL.revokeObjectURL(p.url));draft={items:[{desc:'',karat:22,gross:'',net:''}],custPhoto:null,idPhoto:null,orn:[],schemeId:'',ltv:0,custId:'',newCust:false}}
+function newDraft(){(draft&&[draft.custPhoto,...(draft.docs||[]),...(draft.orn||[])]||[]).forEach(p=>p&&p.url&&URL.revokeObjectURL(p.url));draft={items:[{desc:'',karat:22,gross:'',net:''}],custPhoto:null,docs:[],docType:'Aadhaar',qr:null,orn:[],schemeId:'',ltv:0,custId:'',newCust:false}}
 function newloan(){
   if(!draft)newDraft();const s=db.settings,rl=rateListS(s);
   return`<h2>New gold loan</h2>
@@ -2207,8 +2232,11 @@ function newloan(){
    <div id="nCustForm" class="row" style="display:none">
     <div><label for="nName">Full name *</label><input id="nName"></div><div><label for="nPhone">Phone *</label><input id="nPhone" inputmode="tel"></div>
     <div><label for="nIdType">ID type</label><select id="nIdType"><option>Aadhaar</option><option>Voter ID</option><option>Driving licence</option><option>Passport</option><option>PAN</option></select></div>
-    <div><label for="nIdNo">ID number</label><input id="nIdNo"></div><div style="grid-column:1/-1"><label for="nAddr">Address</label><input id="nAddr"></div></div>
-   ${assetsNS?`<div id="nIdBox" style="margin-top:8px"><span class="lab">Aadhaar / ID card copy (photo)</span>${photoBtns('na')}<div id="idPrev" style="margin-top:8px"></div><small style="color:var(--mut)">Saved with the customer in the photos folder. It is not printed on the pledge ticket.</small></div>`:''}</div>
+    <div><label for="nIdNo">ID number</label><input id="nIdNo"></div><div><label for="nDob">Date of birth</label><input type="date" id="nDob" max="${today()}"></div><div style="grid-column:1/-1"><label for="nAddr">Address</label><input id="nAddr"></div></div>
+   ${assetsNS?`<div id="nIdBox" style="margin-top:8px"><span class="lab">ID documents (photos): Aadhaar, passport, ration card or any other</span>
+    <label for="nDocType" style="font-size:12px">Document type (choose or type)</label>${docTypeBox('nDocType',draft.docType)}${photoBtns('na')}
+    <div class="tools" style="margin:2px 0 4px"><button type="button" class="sm" onclick="takePhoto('qr')">Scan Aadhaar QR</button><button type="button" class="sec sm" onclick="browsePhoto('qr')">QR from file</button></div><div id="qrBox"></div>
+    <div id="idPrev" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"></div><small style="color:var(--mut)">Choose the document type, then take or browse its photo. Add as many documents as needed. They are saved with the customer in the photos folder and are not printed on the pledge ticket.</small></div>`:''}</div>
   <div class="card"><h3 style="margin-top:0">2. Gold items (appraisal)</h3>
    <div class="tw"><table><thead><tr><th>Description</th><th>Karat</th><th class="n">Gross wt (g)</th><th class="n">Net wt (g)</th><th class="n">Value</th><th></th></tr></thead><tbody id="itemRows"></tbody></table></div>
    <div class="tools"><button class="sec sm" onclick="addItem()">+ Add item</button></div>
@@ -2239,6 +2267,107 @@ function newloan(){
    <div id="nErr" class="err"></div>
    <div class="tools"><button id="issueBtn" onclick="createLoan()">Issue loan &amp; show pledge ticket</button><button class="sec" onclick="newDraft();route()">Clear</button></div></div>`;
 }
+// ID documents the customer brings (Aadhaar, passport, ration card, anything): c.docs=[{id,type,photo,added}].
+// Each photo is saved in the photos folder like the other photos; the customer record keeps only its id.
+const DOC_TYPES=['Aadhaar','Voter ID','Passport','Ration card','Driving licence','PAN','Bank passbook','Other'],MAX_DOCS=10;
+const docTypeBox=(id,val)=>`<input id="${id}" list="docTypeList" value="${esc(val||'Aadhaar')}" placeholder="Aadhaar, passport, ration card…" style="max-width:260px"><datalist id="docTypeList">${DOC_TYPES.map(t=>`<option value="${esc(t)}">`).join('')}</datalist>`;
+const docType=id=>{const e=$('#'+id);return (e&&e.value.trim())||'Document'};
+const docThumbs=(L,rm)=>L.map((d,i)=>`<div><small>${esc(d.type)}</small><img class="thumb" src="${d.url||blob(d.photo)}" alt="${esc(d.type)} copy" onerror="this.remove()">${rm?`<button class="red sm" onclick="${rm}(${i})">Remove</button>`:''}</div>`).join('');
+function docIds(c){return ((c&&c.docs)||[]).map(d=>d.photo).filter(Boolean)}
+/* ---- Aadhaar Secure QR: read the QR on the card, check UIDAI's digital signature offline, show the details ----
+   The QR holds a big decimal number. As bytes it is gzip-compressed data: text fields separated by byte 255, then the
+   photo (JPEG 2000), then the last 256 bytes are UIDAI's RSA SHA-256 signature over everything before them.
+   The signature is checked with UIDAI's public certificate, which an administrator loads once in Settings. A valid
+   signature shows the card's QR is genuine and unchanged; it does not show that the person in front of you is the holder,
+   so staff still compare the QR photo and details with the person. Nothing from the QR is saved except the result. */
+let jsqrP=null;
+function loadJsQR(){return jsqrP||(jsqrP=(async()=>{if(window.jsQR)return window.jsQR;
+  for(const src of ['https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js']){
+    try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)});if(window.jsQR)return window.jsQR}catch(e){}}
+  throw new Error('The QR reader could not be loaded. Check the internet connection.')})().catch(e=>{jsqrP=null;throw e}))}
+async function readQRText(file){
+  const bmp=await createImageBitmap(file);
+  if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:['qr_code']}).detect(bmp);if(r&&r[0]&&r[0].rawValue)return r[0].rawValue}catch(e){}}
+  const jsQR=await loadJsQR();
+  for(const max of [1600,2400,1000]){   // dense QR: try a few sizes
+    const k=Math.min(1,max/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+    const g=c.getContext('2d');g.drawImage(bmp,0,0,c.width,c.height);const d=g.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'attemptBoth'});
+    if(r&&r.data)return r.data}
+  return null;
+}
+async function gunzipBytes(u8){
+  for(const f of ['gzip','deflate','deflate-raw']){try{const st=new Blob([u8]).stream().pipeThrough(new DecompressionStream(f));return new Uint8Array(await new Response(st).arrayBuffer())}catch(e){}}
+  throw new Error('The QR data could not be opened.');
+}
+function bigDecToBytes(t){let n=BigInt(t);const out=[];while(n>0n){out.push(Number(n&255n));n>>=8n}return new Uint8Array(out.reverse())}
+function parseSecureQR(b){
+  const SIG=256;if(b.length<SIG+50)throw new Error('This is not an Aadhaar Secure QR.');
+  const dec=new TextDecoder('utf-8'),f=[];let st=0,i=0;
+  const ver=b[0]===86?null:'';   // 'V' = version 2 and later
+  let need=ver===null?17:16;      // text fields before the photo
+  for(;i<b.length-SIG&&f.length<need;i++)if(b[i]===255){f.push(dec.decode(b.subarray(st,i)));st=i+1}
+  if(f.length<need)throw new Error('This is not an Aadhaar Secure QR.');
+  let k=0;const version=ver===null?f[k++]:'V1',ind=parseInt(f[k++])||0;
+  const keys=['ref','name','dob','gender','careof','district','landmark','house','location','pincode','postoffice','state','street','subdistrict','vtc'],o={version,ind};
+  keys.forEach(x=>o[x]=(f[k++]||'').trim());
+  const hashes=version==='V1'||version==='V2'?((ind&1)?32:0)+((ind&2)?32:0):0;
+  let ps=st;const isJ2K=j=>(b[j]===0&&b[j+1]===0&&b[j+2]===0&&b[j+3]===12&&b[j+4]===106)||(b[j]===255&&b[j+1]===79&&b[j+2]===255&&b[j+3]===81);
+  for(let j=st;j<Math.min(b.length-SIG,st+80);j++)if(isJ2K(j)){ps=j;break}
+  o.photo=b.slice(ps,Math.max(ps,b.length-SIG-hashes));o.signed=b.subarray(0,b.length-SIG);o.sig=b.subarray(b.length-SIG);
+  o.last4=/^\d{4}/.test(o.ref)?o.ref.slice(0,4):'';
+  o.address=[o.careof,o.house,o.street,o.landmark,o.location,o.vtc,o.postoffice,o.subdistrict,o.district,o.state,o.pincode].filter(Boolean).join(', ');
+  return o;
+}
+function derSPKI(der){   // SubjectPublicKeyInfo out of an X.509 certificate
+  const rd=p=>{let len=der[p+1],h=2;if(len&128){const n=len&127;len=0;for(let i=0;i<n;i++)len=len*256+der[p+2+i];h=2+n}return{tag:der[p],h,len,end:p+h+len}};
+  const cert=rd(0),tbs=rd(cert.h);let p=tbs.h+cert.h;const kids=[];
+  while(p<tbs.end){const e=rd(p);kids.push([p,e]);p=e.end}
+  const off=kids[0][1].tag===0xa0?1:0,[sp,se]=kids[off+5];return der.subarray(sp,se.end);
+}
+function certBytes(txt){
+  if(typeof txt!=='string')return new Uint8Array(txt);
+  const m=/-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/.exec(txt),b=atob((m?m[1]:txt).replace(/\s/g,''));
+  return Uint8Array.from(b,c=>c.charCodeAt(0));
+}
+async function verifyQRSig(o){
+  const L=db.settings.qrCerts||[];if(!L.length)return null;
+  for(const c of L){try{const key=await crypto.subtle.importKey('spki',derSPKI(certBytes(c.b64)),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+    if(await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,o.sig,o.signed))return true}catch(e){}}
+  return false;
+}
+let qrLast=null;
+async function scanAadhaarQR(file){
+  const box=$('#qrBox');if(!box||!draft)return;box.innerHTML='<div class="card" style="margin:6px 0">Reading the QR…</div>';
+  try{
+    const t=await readQRText(file);
+    if(!t)throw new Error('No QR code found. Take the photo closer, with the whole QR sharp and in good light.');
+    if(!/^\d{200,}$/.test(t.trim()))throw new Error(/<\?xml|uid=/i.test(t)?'This is an old Aadhaar QR without a digital signature. It cannot be verified; check the card by eye.':'This QR is not an Aadhaar Secure QR.');
+    const o=parseSecureQR(await gunzipBytes(bigDecToBytes(t.trim()))),ok=await verifyQRSig(o);
+    qrLast=o;draft.qr={ok,last4:o.last4};
+    let pu='';if(o.photo.length)pu=URL.createObjectURL(new Blob([o.photo],{type:'image/jp2'}));
+    const idn=($('#nIdNo')&&$('#nIdNo').value||'').replace(/\D/g,''),c=$('#nCust')&&$('#nCust').value&&getCust($('#nCust').value),cid=String((c&&c.idNo)||'').replace(/\D/g,''),have=idn||cid;
+    const mm=o.last4&&have.length>=4&&have.slice(-4)!==o.last4;
+    box.innerHTML=`<div class="${ok===true?'card':'warn'}" style="margin:6px 0"><b>${ok===true?'✔ Aadhaar QR verified: UIDAI signature is valid.':ok===false?'✘ The UIDAI signature did NOT verify. Do not rely on this card; check the original.':'Signature not checked: an administrator needs to add the UIDAI Secure QR certificate in Settings.'}</b>
+     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px">${pu?`<img src="${pu}" alt="Photo in the QR" style="height:120px;border:1px solid var(--line);border-radius:6px" onerror="this.outerHTML='<small style=&quot;color:var(--mut)&quot;>The photo in the QR is in JPEG 2000, which this browser cannot show (Safari can).</small>'">`:''}
+     <table style="width:auto"><tr><td>Name</td><td><b>${esc(o.name)}</b></td></tr><tr><td>Date of birth</td><td>${esc(o.dob)}</td></tr><tr><td>Gender</td><td>${esc(o.gender)}</td></tr><tr><td>Aadhaar ending</td><td>${esc(o.last4||'—')}${mm?' <b style="color:var(--red)">does not match the ID number entered</b>':''}</td></tr><tr><td>Address</td><td>${esc(o.address)}</td></tr></table></div>
+     <small style="color:var(--mut)">Compare this photo and these details with the person in front of you. The QR proves the card is genuine, not that this person is its holder. Only the result is saved, not the QR details.</small>
+     ${draft.newCust?`<div class="tools"><button type="button" class="sec sm" onclick="useQRDetails()">Fill empty fields from the QR</button></div>`:''}</div>`;
+  }catch(e){draft.qr=null;box.innerHTML=`<div class="warn" style="margin:6px 0">${esc(e.message||'Could not read the QR.')}</div>`}
+}
+function useQRDetails(){const o=qrLast;if(!o)return;const set=(id,v)=>{const e=$(id);if(e&&!e.value&&v)e.value=v};
+  set('#nName',o.name);set('#nAddr',o.address);const m=/^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(o.dob);if(m)set('#nDob',m[3]+'-'+m[2]+'-'+m[1]);
+  if($('#nIdType'))$('#nIdType').value='Aadhaar';toast('Filled the empty fields. Type the full Aadhaar number yourself.')}
+function qrCertCard(){const L=db.settings.qrCerts||[];
+  return`<div class="card"><h3 style="margin-top:0">Aadhaar QR verification certificate</h3>
+  <p style="margin-top:0">To check the digital signature on Aadhaar Secure QR codes, add UIDAI's public certificate for Secure QR (a <b>.cer</b> file) from UIDAI's website, uidai.gov.in, under Developer section › Data and downloads › UIDAI certificate details. You can add more than one, for older and newer cards.</p>
+  ${L.length?`<table><tbody>${L.map((c,i)=>`<tr><td>${esc(c.name)}</td><td>added ${dmy(c.added)}</td><td><button class="red sm" onclick="db.settings.qrCerts.splice(${i},1);save();route()">Remove</button></td></tr>`).join('')}</tbody></table>`:'<div style="color:var(--mut)">No certificate added yet. Scanned QR codes are read but their signature is not checked.</div>'}
+  <div class="tools"><label class="sec sm" style="cursor:pointer;padding:6px 12px;border:1px solid var(--line,#ccc);border-radius:8px">Add certificate<input type="file" accept=".cer,.crt,.pem" style="display:none" onchange="addQRCert(this.files[0])"></label></div></div>`}
+async function addQRCert(f){if(!need('admin')||!f)return;
+  try{const buf=new Uint8Array(await f.arrayBuffer()),txt=new TextDecoder().decode(buf),der=/BEGIN CERTIFICATE/.test(txt)?certBytes(txt):buf;
+    await crypto.subtle.importKey('spki',derSPKI(der),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+    let b='';der.forEach(x=>b+=String.fromCharCode(x));
+    db.settings.qrCerts=(db.settings.qrCerts||[]).concat({name:f.name,b64:btoa(b),added:today()});save();toast('Certificate added');route()}
+  catch(e){toast('That file is not a certificate this app can use')}}
 // Customer on a new loan: search by name, phone or ID number, or add a new customer. #nCust holds the chosen id.
 function custLabel(id){const c=id&&getCust(id);return c?c.name+(c.phone?' — '+c.phone:''):''}
 const maskId=n=>{n=String(n||'').replace(/\s/g,'');return n.length>4?'XXXX '+n.slice(-4):n};
@@ -2336,20 +2465,22 @@ function renderPhotos(){
   cp.innerHTML=src?`<img class="thumb" src="${src}" alt="Customer photo" onerror="this.remove()">${saved?'<small>Saved photo (take or browse a new one to replace it)</small>':`<button class="red sm" onclick="URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto=null;renderPhotos()">Remove</button>`}`:'';
   op.innerHTML=draft.orn.map((d,i)=>`<div><img class="thumb" src="${d.url}" alt="Ornament photo"><button class="red sm" onclick="URL.revokeObjectURL(draft.orn[${i}].url);draft.orn.splice(${i},1);renderPhotos()">Remove</button></div>`).join('');
   const ip=$('#idPrev');if(!ip)return;
-  let isrc=draft.idPhoto&&draft.idPhoto.url,isaved=false;
-  if(!isrc&&sel){const c=getCust(sel);if(c&&c.idPhoto){isrc=blob(c.idPhoto);isaved=!!isrc;if(!isrc)ensurePhotos([c.idPhoto]).then(()=>{if(blob(c.idPhoto)&&$('#nCust')&&$('#nCust').value===sel)renderPhotos()}).catch(()=>{})}}
-  ip.innerHTML=isrc?`<img class="thumb" src="${isrc}" alt="Aadhaar / ID card copy" onerror="this.remove()">${isaved?'<small>Saved ID copy (take or browse a new one to replace it)</small>':`<button class="red sm" onclick="URL.revokeObjectURL(draft.idPhoto.url);draft.idPhoto=null;renderPhotos()">Remove</button>`}`:'';
+  const sc=sel&&getCust(sel),sdocs=((sc&&sc.docs)||[]).filter(d=>blob(d.photo));
+  if(sc&&docIds(sc).some(x=>!blob(x)))ensurePhotos(docIds(sc)).then(()=>{if($('#nCust')&&$('#nCust').value===sel&&docIds(sc).some(x=>blob(x)))renderPhotos()}).catch(()=>{});
+  ip.innerHTML=(sdocs.length?`<div style="width:100%"><small style="color:var(--mut)">Saved with this customer:</small></div>`+docThumbs(sdocs):'')+docThumbs(draft.docs,'rmDraftDoc');
 }
+function rmDraftDoc(i){const d=draft.docs[i];if(d)URL.revokeObjectURL(d.url);draft.docs.splice(i,1);renderPhotos()}
 async function createLoan(){if(!need('loan'))return;
   const s=db.settings,err=m=>{$('#nErr').textContent=m;return false};
   if(boot!=='ready'||unconfirmed)return err('Still connecting to the database. Wait a moment and try again.');
   let custId=$('#nCust').value,newC=null;
   if(custId&&!getCust(custId))return err('That customer is no longer in the list. Search again.');
   if(!custId&&!draft.newCust)return err('Choose the customer: search by name or phone, or press + Add new customer.');
+  if(((custId&&getCust(custId).docs)||[]).length+draft.docs.length>MAX_DOCS)return err(`A customer can have up to ${MAX_DOCS} document photos. Remove some first.`);
   if(!custId){
     const name=$('#nName').value.trim(),phone=$('#nPhone').value.trim();
     if(!name||!phone)return err('Enter the customer name and phone number.');
-    newC={id:uid(),name,phone,idType:$('#nIdType').value,idNo:$('#nIdNo').value.trim(),addr:$('#nAddr').value.trim(),created:today()};custId=newC.id;
+    newC={id:uid(),name,phone,idType:$('#nIdType').value,idNo:$('#nIdNo').value.trim(),addr:$('#nAddr').value.trim(),created:today()};const dob=$('#nDob').value;if(dob){if(dob>today())return err('Date of birth cannot be in the future.');newC.dob=dob}custId=newC.id;
   }
   const items=draft.items.filter(it=>(parseFloat(it.net)||0)>0);
   if(!items.length)return err('Add at least one gold item with net weight.');
@@ -2369,10 +2500,10 @@ async function createLoan(){if(!need('loan'))return;
   if(pkt&&db.loans.some(l=>live(l)&&l.packet&&l.packet.no===pkt))return err('Packet number '+pkt+' is already used by an active loan.');
   if(!await lockGuard(date,'new loan dated '+dmy(date)))return err('The loan date is in a closed month.');
   err('');const btn=$('#issueBtn');btn.disabled=true;btn.textContent='Saving…';
-  let custPhotoId=null,idPhotoId=null;const ornIds=[];
+  let custPhotoId=null;const ornIds=[],newDocs=[];
   try{
     if(draft.custPhoto&&assetsNS)custPhotoId=await upPhoto(draft.custPhoto.blob);
-    if(draft.idPhoto&&assetsNS)idPhotoId=await upPhoto(draft.idPhoto.blob);
+    if(assetsNS)for(const d of draft.docs)newDocs.push({id:uid(),type:d.type,photo:await upPhoto(d.blob),added:today()});
     if(assetsNS)for(const p of draft.orn)ornIds.push(await upPhoto(p.blob));
   }catch(e){btn.disabled=false;btn.textContent='Issue loan & show pledge ticket';return err(upErr(e)+'. Remove the photos or try again. Nothing was saved.')}
   await syncNow();seedChart();
@@ -2385,10 +2516,12 @@ async function createLoan(){if(!need('loan'))return;
   s.nextNo=n+1;
   addTxn(l,{date,type:'issue',amount:P,int:0,pen:0,prin:0,acc,note:'Loan disbursed'});
   if(fee>0)addTxn(l,{date,type:'fee',amount:fee,int:0,pen:0,prin:0,acc,note:'Processing fee'});
-  if(newC){if(custPhotoId)newC.photo=custPhotoId;if(idPhotoId)newC.idPhoto=idPhotoId;addDoc('customers',newC)}
+  const qrRec=draft.qr?{on:today(),ok:draft.qr.ok,last4:draft.qr.last4,by:curUser?curUser.username:''}:null;
+  if(newC){if(custPhotoId)newC.photo=custPhotoId;if(newDocs.length)newC.docs=newDocs;if(qrRec)newC.kycQR=qrRec;addDoc('customers',newC)}
   else{const c=getCust(custId);
     if(custPhotoId){const old=c.photo;c.photo=custPhotoId;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
-    if(idPhotoId){const old=c.idPhoto;c.idPhoto=idPhotoId;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}}
+    if(newDocs.length)c.docs=(c.docs||[]).concat(newDocs);
+    if(qrRec)c.kycQR=qrRec}
   addDoc('loans',l);save();newDraft();
   location.hash='loans';toast('Loan '+l.no+' issued');
   printTicket(l.id);
@@ -2582,10 +2715,10 @@ async function removeLogo(){if(!need('admin'))return;
 }
 
 /* ============ PHOTO CAPTURE: camera, file or paste ============ */
-// Slots: 'nc' new-loan customer, 'na' new-loan Aadhaar / ID copy, 'no' new-loan ornaments, 'ce' customer form, 'ci' ID copy on the customer form, 'lc:<cust>:<loan>' and 'lo:<loan>' on an existing loan.
+// Slots: 'nc' new-loan customer, 'na' new-loan ID documents, 'no' new-loan ornaments, 'ce' customer form, 'ci' ID documents on the customer form, 'lc:<cust>:<loan>' and 'lo:<loan>' on an existing loan.
 const isTouch=()=>matchMedia('(pointer:coarse)').matches;
-const slotMulti=s=>s==='no'||s.startsWith('lo:');
-let pasteSlot=null,cePhoto=null,ciPhoto=null,camStream=null,camSlot=null;
+const slotMulti=s=>s==='no'||s==='na'||s==='ci'||s.startsWith('lo:');
+let pasteSlot=null,cePhoto=null,ciDocs=[],ciRemove=new Set(),camStream=null,camSlot=null;
 function photoBtns(slot){
   const S=esc(slot),m=slotMulti(slot);
   return`<div class="tools" style="margin:2px 0 4px"><button type="button" class="sm" onclick="takePhoto('${S}')">Take photo</button><button type="button" class="sec sm" onclick="browsePhoto('${S}')">Browse file${m?'s':''}</button><button type="button" class="sec sm" onclick="armPaste('${S}')">Paste</button></div>`;
@@ -2632,12 +2765,13 @@ document.addEventListener('paste',e=>{
 });
 async function gotPhotos(slot,files){if(!need('photo'))return;
   if(slot==='logo')return setLogo(files[0]);
+  if(slot==='qr')return scanAadhaarQR(files[0]);
   const idCopy=slot==='na'||slot==='ci';   // ID cards keep more detail so the numbers stay readable
   const blobs=[];for(const f of files){try{blobs.push(await (idCopy?compress(f,1600,.82):compress(f)))}catch(e){toast(/\.(heic|heif)$/i.test(f.name||'')||/heic|heif/i.test(f.type||'')?'This is an iPhone HEIC photo, which this browser cannot open. Use "Take photo", or send the photo as JPG (iPhone: Settings › Camera › Formats › Most Compatible).':'Could not read that image: '+(f.name||'file'))}}
   if(!blobs.length)return;
   if(slot==='nc'){if(!draft)return;if(draft.custPhoto)URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};renderPhotos()}
-  else if(slot==='na'){if(!draft)return;if(draft.idPhoto)URL.revokeObjectURL(draft.idPhoto.url);draft.idPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};renderPhotos()}
-  else if(slot==='ci'){if(ciPhoto)URL.revokeObjectURL(ciPhoto.url);ciPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};const p=$('#ciPrev');if(p)p.innerHTML=`<img class="thumb" src="${ciPhoto.url}" alt="New ID copy"><small>New ID copy. It is saved when you press Save.</small>`}
+  else if(slot==='na'){if(!draft)return;const t=docType('nDocType');draft.docType=t;for(const b of blobs)draft.docs.push({type:t,blob:b,url:URL.createObjectURL(b)});renderPhotos();toast(t+' photo added')}
+  else if(slot==='ci'){const t=docType('ciDocType');for(const b of blobs)ciDocs.push({type:t,blob:b,url:URL.createObjectURL(b)});ciRender();toast(t+' photo added. It is saved when you press Save.')}
   else if(slot==='no'){if(!draft)return;for(const b of blobs){if(draft.orn.length>=6){toast('Maximum 6 ornament photos');break}draft.orn.push({blob:b,url:URL.createObjectURL(b)})}renderPhotos()}
   else if(slot==='ce'){if(cePhoto)URL.revokeObjectURL(cePhoto.url);cePhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};const p=$('#cePrev');if(p)p.innerHTML=`<img class="thumb" src="${cePhoto.url}" alt="New customer photo"><small>New photo. It is saved when you press Save.</small>`}
   else if(slot.startsWith('lc:')){const [,cid,lid]=slot.split(':');await setCustPhotoBlob(cid,blobs[0],lid)}
@@ -2721,36 +2855,52 @@ function customers(){
   const list=db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name));
   return`<h2>Customers</h2><div class="tools"><button onclick="editCust()">+ Add customer</button></div>
   <div class="card tw"><table><thead><tr><th>Name</th><th>Phone</th><th>ID</th><th>Address</th><th class="n">Loans</th><th></th></tr></thead><tbody>${
-  list.length?list.map(c=>`<tr><td>${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.idType)} ${esc(c.idNo)}${c.idPhoto&&can('customer')?` <button class="sec sm" onclick="viewIdCopy('${esc(c.id)}')">View ID copy</button>`:''}</td><td>${esc(c.addr)}</td><td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td><td><button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" style="color:var(--mut)">No customers yet. Add one here or when you issue a loan.</td></tr>'}</tbody></table></div>`;
+  list.length?list.map(c=>`<tr><td>${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.idType)} ${esc(c.idNo)}${((c.docs||[]).length||c.kycQR)&&can('customer')?` <button class="sec sm" onclick="viewDocs('${esc(c.id)}')">Documents (${(c.docs||[]).length})</button>`:''}${c.kycQR&&c.kycQR.ok===true?' <small style="color:var(--grn,green)">QR ✓</small>':''}</td><td>${esc(c.addr)}</td><td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td><td><button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" style="color:var(--mut)">No customers yet. Add one here or when you issue a loan.</td></tr>'}</tbody></table></div>`;
 }
 function editCust(id){if(!need('customer'))return;
-  const c=id?getCust(id):{};cePhoto=null;ciPhoto=null;
+  const c=id?getCust(id):{};cePhoto=null;ciDocs.forEach(d=>URL.revokeObjectURL(d.url));ciDocs=[];ciRemove=new Set();ciCust=id||'';
   openModal(`<h2>${id?'Edit':'Add'} customer</h2><div class="row"><div><label for="cName">Full name *</label><input id="cName" value="${esc(c.name)}"></div><div><label for="cPhone">Phone *</label><input id="cPhone" value="${esc(c.phone)}"></div>
   <div><label for="cIdT">ID type</label><input id="cIdT" value="${esc(c.idType||'Aadhaar')}"></div><div><label for="cIdN">ID number</label><input id="cIdN" value="${esc(c.idNo)}"></div>
   ${assetsNS?`<div style="grid-column:1/-1"><span class="lab">Photo (optional)</span>${photoBtns('ce')}<div id="cePrev">${c.photo?`<img class="thumb" src="${blob(c.photo)}" alt="Current photo" onerror="this.remove()">`:''}</div></div>
-  <div style="grid-column:1/-1"><span class="lab">Aadhaar / ID card copy (optional)</span>${photoBtns('ci')}<div id="ciPrev">${c.idPhoto&&blob(c.idPhoto)?`<img class="thumb" src="${blob(c.idPhoto)}" alt="Current ID copy" onerror="this.remove()">`:''}</div></div>`:''}
+  <div style="grid-column:1/-1"><span class="lab">ID documents (photos): Aadhaar, passport, ration card or any other</span><label for="ciDocType" style="font-size:12px">Document type (choose or type)</label>${docTypeBox('ciDocType')}${photoBtns('ci')}<div id="ciPrev" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>`:''}
+  <div><label for="cDob">Date of birth</label><input type="date" id="cDob" max="${today()}" value="${esc(c.dob||'')}"></div>
   <div style="grid-column:1/-1"><label for="cAddr">Address</label><input id="cAddr" value="${esc(c.addr)}"></div></div>
   <div id="cErr" class="err"></div><div class="tools"><button onclick="saveCust('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+  ciRender();if(c.docs&&c.docs.length)ensurePhotos(docIds(c)).then(ciRender).catch(()=>{});
 }
 async function saveCust(id){if(!need('customer'))return;
   const name=$('#cName').value.trim(),phone=$('#cPhone').value.trim();
   if(!name||!phone){$('#cErr').textContent='Name and phone are required.';return}
   if(boot!=='ready'||unconfirmed){$('#cErr').textContent='Still connecting to the database. Wait a moment and try again.';return}
-  const o={name,phone,idType:$('#cIdT').value.trim(),idNo:$('#cIdN').value.trim(),addr:$('#cAddr').value.trim()};
-  const f=cePhoto&&cePhoto.blob,fi=ciPhoto&&ciPhoto.blob;let pid=null,iid=null;
+  const o={name,phone,idType:$('#cIdT').value.trim(),idNo:$('#cIdN').value.trim(),addr:$('#cAddr').value.trim(),dob:$('#cDob').value||''};
+  if(o.dob&&o.dob>today()){$('#cErr').textContent='Date of birth cannot be in the future.';return}
+  const keep=((id&&getCust(id).docs)||[]).filter(d=>!ciRemove.has(d.id));
+  if(keep.length+ciDocs.length>MAX_DOCS){$('#cErr').textContent=`A customer can have up to ${MAX_DOCS} document photos. Remove some first.`;return}
+  const f=cePhoto&&cePhoto.blob;let pid=null;const added=[];
   if(f){try{pid=await upPhoto(f)}catch(e){$('#cErr').textContent=upErr(e)+'. Save without a photo or try again.';return}}
-  if(fi){try{iid=await upPhoto(fi)}catch(e){if(pid&&assetsNS)assetsNS.delete(pid).catch(()=>{});$('#cErr').textContent=upErr(e)+'. Save without the ID copy or try again.';return}}
+  for(const d of ciDocs){try{added.push({id:uid(),type:d.type,photo:await upPhoto(d.blob),added:today()})}
+    catch(e){[pid,...added.map(x=>x.photo)].forEach(x=>x&&assetsNS&&assetsNS.delete(x).catch(()=>{}));$('#cErr').textContent=upErr(e)+'. Remove the new document photos or try again.';return}}
   let cust;
   if(id){cust=getCust(id);Object.assign(cust,o)}else{cust=Object.assign({id:uid(),created:today()},o);addDoc('customers',cust)}
   if(pid){const old=cust.photo;cust.photo=pid;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
-  if(iid){const old=cust.idPhoto;cust.idPhoto=iid;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
+  if(id||added.length){const gone=(cust.docs||[]).filter(d=>ciRemove.has(d.id));cust.docs=keep.concat(added);if(!cust.docs.length)delete cust.docs;
+    if(assetsNS)gone.forEach(d=>assetsNS.delete(d.photo).catch(()=>{}))}
+  ciDocs.forEach(d=>URL.revokeObjectURL(d.url));ciDocs=[];ciRemove=new Set();
   save();closeModal();refresh();
 }
-async function viewIdCopy(id){if(!need('customer'))return;
-  const c=getCust(id);if(!c||!c.idPhoto)return;
-  try{await ensurePhotos([c.idPhoto])}catch(e){}
-  const u=blob(c.idPhoto);
-  openModal(`<h2>${esc(c.idType||'ID')} copy — ${esc(c.name)}</h2>${u?`<img src="${u}" alt="Aadhaar / ID card copy" style="max-width:100%;border:1px solid var(--line);border-radius:8px">`:'<div class="warn">The ID copy photo could not be found in the photos folder.</div>'}
+let ciCust='';
+function ciRender(){
+  const p=$('#ciPrev');if(!p)return;const c=ciCust&&getCust(ciCust);
+  const saved=((c&&c.docs)||[]).filter(d=>!ciRemove.has(d.id));
+  p.innerHTML=saved.map(d=>`<div><small>${esc(d.type)}</small><img class="thumb" src="${blob(d.photo)}" alt="${esc(d.type)} copy" onerror="this.remove()"><button class="red sm" onclick="ciRemove.add('${esc(d.id)}');ciRender()">Remove</button></div>`).join('')
+   +ciDocs.map((d,i)=>`<div><small>${esc(d.type)} (new)</small><img class="thumb" src="${d.url}" alt="${esc(d.type)} copy"><button class="red sm" onclick="URL.revokeObjectURL(ciDocs[${i}].url);ciDocs.splice(${i},1);ciRender()">Remove</button></div>`).join('')
+   +(ciRemove.size||ciDocs.length?'<div style="width:100%"><small style="color:var(--mut)">Changes to documents are saved when you press Save.</small></div>':'');
+}
+async function viewDocs(id){if(!need('customer'))return;
+  const c=getCust(id);if(!c||!((c.docs||[]).length||c.kycQR))return;c.docs=c.docs||[];
+  try{await ensurePhotos(docIds(c))}catch(e){}
+  const q=c.kycQR;
+  openModal(`<h2>Documents — ${esc(c.name)}</h2>${q?`<p>Aadhaar QR checked on ${dmy(q.on)}${q.by?' by '+esc(q.by):''}: <b>${q.ok===true?'signature verified':q.ok===false?'signature did NOT verify':'signature not checked'}</b>${q.last4?` (Aadhaar ending ${esc(q.last4)})`:''}.</p>`:''}${c.docs.map(d=>`<div style="margin-bottom:14px"><b>${esc(d.type)}</b>${d.added?` <small style="color:var(--mut)">added ${dmy(d.added)}</small>`:''}${blob(d.photo)?`<img src="${blob(d.photo)}" alt="${esc(d.type)} copy" style="display:block;max-width:100%;margin-top:6px;border:1px solid var(--line);border-radius:8px">`:'<div class="warn">This photo could not be found in the photos folder.</div>'}</div>`).join('')}
   <div class="tools"><button class="sec" onclick="closeModal()">Close</button></div>`);
 }
 
@@ -3588,7 +3738,7 @@ function setup(){
   const s=db.settings;
   const f=(k,l,t)=>`<div><label for="s_${k}">${l}</label><input id="s_${k}" type="${t||'text'}" step="any" value="${esc(s[k])}"></div>`;
   return`<h2>Settings</h2>
-  ${folderCard()}${usersCard()}${logoCard()}
+  ${folderCard()}${usersCard()}${logoCard()}${qrCertCard()}
   <div class="card"><h3 style="margin-top:0">Today's gold rate</h3><div class="row"><div><label for="s_gold22">22K rate per gram (₹)</label><input id="s_gold22" type="number" step="0.01" value="${k22of(s.gold24)}" oninput="$('#s_gold24').value=(this.value*24/22)||''"></div>${f('gold24','24K gold rate per gram (₹)','number')}<div><label for="s_autoRate">Update automatically</label><select id="s_autoRate"><option value="1">Yes, from AKGSMA (akgsma.com)</option><option value="0" ${s.autoRate===false?'selected':''}>No, I type it</option></select></div></div><small style="color:var(--mut)">${(s.rateSrc||{}).date?`Last rate: 22K ₹${fmt((s.rateSrc||{}).k22||k22of(s.gold24))} for ${dmy(s.rateSrc.date)} (${s.rateSrc.src==='AKGSMA'?'AKGSMA':'typed by '+esc(s.rateSrc.by||'admin')}). `:''}A rate you type here is used for the rest of the day; the next day's AKGSMA rate replaces it.</small><br><small style="color:var(--mut)">Other karats are calculated automatically (22K = 22/24 of this rate). Update every morning. Loans keep the rate they were pledged at.</small></div>
   <div class="card"><h3 style="margin-top:0">Standard loan policy</h3><div class="row">${f('rate','Month 1 interest % per month','number')}${f('rate2','Month 2 % (blank = same as before)','number')}${f('rate3','Months 3–6 %','number')}${f('rate4','After 6 months %','number')}${f('penalty','Extra penal % per month after maturity','number')}${f('ltv','Maximum LTV %','number')}${f('tenure','Default tenure (months)','number')}${f('auctionDays','Auction eligible after (days past maturity)','number')}<div><label for="s_intMode">Interest is charged by</label><select id="s_intMode"><option value="week" ${(s.intMode||'week')==='week'?'selected':''}>Full weeks (every started week; 4 weeks = 1 month)</option><option value="day" ${s.intMode==='day'?'selected':''}>Exact days (30 days = 1 month)</option></select></div>${''}${f('feeDefault','Default processing fee (₹)','number')}</div></div>
   ${schemesHTML()}<div class="card"><h3 style="margin-top:0">Storage locations</h3><label for="s_locations">One location per line (safe, locker, branch)</label><textarea id="s_locations" rows="4">${esc(s.locations)}</textarea></div>
@@ -3616,7 +3766,7 @@ function saveSettings(){if(!need('admin'))return;
 async function exportBackup(withPhotos){if(!need('export'))return;
   const out={version:3,settings:db.settings};COLS.forEach(c=>out[c]=db[c]);
   if(withPhotos){
-    const ids=new Set();db.customers.forEach(c=>{if(c.photo)ids.add(c.photo);if(c.idPhoto)ids.add(c.idPhoto)});db.loans.forEach(l=>(l.photos||[]).forEach(p=>ids.add(p)));
+    const ids=new Set();db.customers.forEach(c=>{if(c.photo)ids.add(c.photo);docIds(c).forEach(p=>ids.add(p))});db.loans.forEach(l=>(l.photos||[]).forEach(p=>ids.add(p)));
     out.photos={};let n=0;
     for(const id of ids){if(!blob(id))continue;toast('Preparing photos '+(++n)+' of '+ids.size+'…');try{out.photos[id]=await urlToData(blob(id))}catch(e){}}
   }
@@ -3641,7 +3791,8 @@ async function importBackup(f){if(!need('admin'))return;
     for(const c of d.customers){
       if(!c||!c.id)continue;const ex=getCust(c.id);
       c.photo=ex&&ex.photo?ex.photo:await mapPhoto(c.photo);if(!c.photo)delete c.photo;
-      c.idPhoto=ex&&ex.idPhoto?ex.idPhoto:await mapPhoto(c.idPhoto);if(!c.idPhoto)delete c.idPhoto;
+      if(ex&&ex.docs&&ex.docs.length)c.docs=ex.docs;
+      else if(Array.isArray(c.docs)){const out=[];for(const d of c.docs){const ph=d&&await mapPhoto(d.photo);if(ph)out.push(Object.assign({},d,{photo:ph}))}if(out.length)c.docs=out;else delete c.docs}
       put('customers',c);if(++done%10===0)say(`Importing… ${done} of ${d.customers.length+d.loans.length}`);
     }
     for(const l of d.loans){
