@@ -64,6 +64,13 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--toast-bg);color:var(--toast-fg);padding:9px 16px;border-radius:8px;display:none;z-index:99;max-width:90vw}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px 14px}.kv div span{display:block;font-size:12px;color:var(--mut)}
 .thumb{height:100px;border-radius:6px;border:1px solid var(--line);display:block;margin-bottom:4px;max-width:100%}
+.cpick{position:relative}
+.clist{position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);max-height:320px;overflow:auto;margin-top:2px}
+.clist .ci{padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--line)}
+.clist .ci small{color:var(--mut)}
+.clist .ci.on,.clist .ci:hover{background:var(--line)}
+.clist .ci.add{font-weight:600}
+.clist .cmore{padding:8px 10px;color:var(--mut);font-size:13px;border-bottom:1px solid var(--line)}
 .avatar{height:34px;width:34px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px;border:1px solid var(--line)}
 /* printable paper preview: always black on white */
 .docbox{background:#fff;color:#000;padding:14px;border-radius:6px;font:14px/1.5 Georgia,serif;overflow-x:auto}
@@ -730,7 +737,7 @@ async function scanCopies(){
 }
 function photosMissing(){
   if(db.settings.logo&&!photoURLs.has(db.settings.logo))return true;
-  return db.customers.some(c=>c.photo&&!photoURLs.has(c.photo))||db.loans.some(l=>(l.photos||[]).some(p=>!photoURLs.has(p)));
+  return db.customers.some(c=>(c.photo&&!photoURLs.has(c.photo))||(c.idPhoto&&!photoURLs.has(c.idPhoto)))||db.loans.some(l=>(l.photos||[]).some(p=>!photoURLs.has(p)));
 }
 async function loadNewPhotos(){ // photos saved on other computers arrive by themselves; pick up the new ones
   if(!photosH)return 0;photoScanAt=Date.now();let n=0;
@@ -1130,7 +1137,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='15-12-2026 23:05';
+const APP_BUILD='18-12-2026 18:00';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -2188,17 +2195,20 @@ function loans(){
 
 /* ============ NEW LOAN ============ */
 let draft=null;
-function newDraft(){(draft&&[draft.custPhoto,...(draft.orn||[])]||[]).forEach(p=>p&&p.url&&URL.revokeObjectURL(p.url));draft={items:[{desc:'',karat:22,gross:'',net:''}],custPhoto:null,orn:[],schemeId:'',ltv:0}}
+function newDraft(){(draft&&[draft.custPhoto,draft.idPhoto,...(draft.orn||[])]||[]).forEach(p=>p&&p.url&&URL.revokeObjectURL(p.url));draft={items:[{desc:'',karat:22,gross:'',net:''}],custPhoto:null,idPhoto:null,orn:[],schemeId:'',ltv:0,custId:'',newCust:false}}
 function newloan(){
   if(!draft)newDraft();const s=db.settings,rl=rateListS(s);
   return`<h2>New gold loan</h2>
   ${s.gold24>0?'':`<div class="warn">24K gold rate is not set. Go to <a href="#setup">Settings</a> first.</div>`}
   <div class="card"><h3 style="margin-top:0">1. Customer</h3>
-   <label for="nCust">Customer</label><select id="nCust" onchange="toggleNewCust()"><option value="">+ New customer</option>${db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} — ${esc(c.phone)}</option>`).join('')}</select>
-   <div id="nCustForm" class="row">
+   <label for="nCustQ">Search customer (name, phone or ID number)</label><input type="hidden" id="nCust" value="${esc(draft.custId||'')}">
+   <div class="cpick"><input id="nCustQ" autocomplete="off" placeholder="Type a name or phone number" value="${esc(custLabel(draft.custId))}" role="combobox" aria-autocomplete="list" aria-controls="nCustList" aria-expanded="false" oninput="custSearch(true)" onfocus="custSearch()" onkeydown="custKey(event)" onblur="setTimeout(hideCustList,150)"><div id="nCustList" class="clist" role="listbox" style="display:none"></div></div>
+   <div class="tools" style="margin-top:6px"><button type="button" class="sec sm" onclick="pickNewCust()">+ Add new customer</button><span id="nCustNote" style="color:var(--mut);font-size:13px;align-self:center"></span></div>
+   <div id="nCustForm" class="row" style="display:none">
     <div><label for="nName">Full name *</label><input id="nName"></div><div><label for="nPhone">Phone *</label><input id="nPhone" inputmode="tel"></div>
     <div><label for="nIdType">ID type</label><select id="nIdType"><option>Aadhaar</option><option>Voter ID</option><option>Driving licence</option><option>Passport</option><option>PAN</option></select></div>
-    <div><label for="nIdNo">ID number</label><input id="nIdNo"></div><div style="grid-column:1/-1"><label for="nAddr">Address</label><input id="nAddr"></div></div></div>
+    <div><label for="nIdNo">ID number</label><input id="nIdNo"></div><div style="grid-column:1/-1"><label for="nAddr">Address</label><input id="nAddr"></div></div>
+   ${assetsNS?`<div id="nIdBox" style="margin-top:8px"><span class="lab">Aadhaar / ID card copy (photo)</span>${photoBtns('na')}<div id="idPrev" style="margin-top:8px"></div><small style="color:var(--mut)">Saved with the customer in the photos folder. It is not printed on the pledge ticket.</small></div>`:''}</div>
   <div class="card"><h3 style="margin-top:0">2. Gold items (appraisal)</h3>
    <div class="tw"><table><thead><tr><th>Description</th><th>Karat</th><th class="n">Gross wt (g)</th><th class="n">Net wt (g)</th><th class="n">Value</th><th></th></tr></thead><tbody id="itemRows"></tbody></table></div>
    <div class="tools"><button class="sec sm" onclick="addItem()">+ Add item</button></div>
@@ -2229,7 +2239,57 @@ function newloan(){
    <div id="nErr" class="err"></div>
    <div class="tools"><button id="issueBtn" onclick="createLoan()">Issue loan &amp; show pledge ticket</button><button class="sec" onclick="newDraft();route()">Clear</button></div></div>`;
 }
-function toggleNewCust(){$('#nCustForm').style.display=$('#nCust').value?'none':'';renderPhotos()}
+// Customer on a new loan: search by name, phone or ID number, or add a new customer. #nCust holds the chosen id.
+function custLabel(id){const c=id&&getCust(id);return c?c.name+(c.phone?' — '+c.phone:''):''}
+const maskId=n=>{n=String(n||'').replace(/\s/g,'');return n.length>4?'XXXX '+n.slice(-4):n};
+let custHits=[],custAct=0;
+function custMatches(raw){
+  const t=raw.toLowerCase(),words=t.split(/\s+/).filter(Boolean),dg=raw.replace(/\D/g,'');
+  let L=db.customers.slice();
+  if(words.length)L=L.filter(c=>{const nm=String(c.name||'').toLowerCase();
+    if(words.every(w=>nm.includes(w)))return true;
+    if(dg.length>=3&&(String(c.phone||'').replace(/\D/g,'').includes(dg)||String(c.idNo||'').replace(/\D/g,'').includes(dg)))return true;
+    return t.length>=3&&String(c.idNo||'').toLowerCase().replace(/\s/g,'').includes(t.replace(/\s/g,''))});
+  return L.sort((a,b)=>{const an=String(a.name||'').toLowerCase(),bn=String(b.name||'').toLowerCase();
+    return (words.length?(an.startsWith(words[0])?0:1)-(bn.startsWith(words[0])?0:1):0)||an.localeCompare(bn)});
+}
+function custSearch(typed){
+  const q=$('#nCustQ'),box=$('#nCustList');if(!q||!box||!draft)return;
+  if(typed&&(draft.custId||draft.newCust)){draft.custId='';draft.newCust=false;$('#nCust').value='';showCustMode()}
+  if(!typed&&draft.custId)return;   // a customer is already chosen: the list opens again when you type
+  const raw=q.value.trim(),L=custMatches(raw),show=L.slice(0,30);custHits=show.map(c=>c.id);custAct=0;
+  box.innerHTML=show.map((c,i)=>`<div class="ci${i===custAct?' on':''}" role="option" onmousedown="event.preventDefault()" onclick="pickCust('${esc(c.id)}')"><b>${esc(c.name)}</b> <small>${esc(c.phone||'')}${c.idNo?' · '+esc(c.idType||'ID')+' '+esc(maskId(c.idNo)):''}</small></div>`).join('')
+   +(L.length>show.length?`<div class="cmore">${L.length-show.length} more. Keep typing to narrow the list.</div>`:'')
+   +(!L.length?`<div class="cmore">${db.customers.length?'No customer found'+(raw?` for “${esc(raw)}”`:''):'No customers yet'}.</div>`:'')
+   +`<div class="ci add${custAct===show.length?' on':''}" role="option" onmousedown="event.preventDefault()" onclick="pickNewCust(true)">+ Add new customer${raw?` “${esc(raw)}”`:''}</div>`;
+  box.style.display='';q.setAttribute('aria-expanded','true');
+}
+function hideCustList(){const b=$('#nCustList'),q=$('#nCustQ');if(b)b.style.display='none';if(q)q.setAttribute('aria-expanded','false')}
+function custKey(e){
+  const box=$('#nCustList');if(!box)return;
+  if(e.key==='Escape'){hideCustList();return}
+  if(box.style.display==='none'){if(e.key==='ArrowDown')custSearch();return}
+  const n=custHits.length+1;   // the last row is "+ Add new customer"
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();custAct=(custAct+(e.key==='ArrowDown'?1:n-1))%n;
+    const rows=[...box.querySelectorAll('.ci')];rows.forEach((r,i)=>r.classList.toggle('on',i===custAct));if(rows[custAct])rows[custAct].scrollIntoView({block:'nearest'})}
+  else if(e.key==='Enter'){e.preventDefault();if(custAct<custHits.length)pickCust(custHits[custAct]);else pickNewCust(true)}
+}
+function pickCust(id){
+  if(!draft||!getCust(id))return;draft.custId=id;draft.newCust=false;$('#nCust').value=id;$('#nCustQ').value=custLabel(id);hideCustList();showCustMode();
+}
+function pickNewCust(fromQuery){
+  if(!draft)return;const q=$('#nCustQ'),raw=fromQuery&&q?q.value.trim():'';
+  draft.custId='';draft.newCust=true;$('#nCust').value='';hideCustList();if(q)q.value='';showCustMode();
+  if(raw){const dg=raw.replace(/\D/g,'');if(dg.length>=6&&dg.length>=raw.replace(/[\s+()-]/g,'').length-1){if(!$('#nPhone').value)$('#nPhone').value=raw}else if(!$('#nName').value)$('#nName').value=raw}
+  const f=$('#nName').value?$('#nPhone'):$('#nName');if(f)f.focus();
+}
+function showCustMode(){
+  if(!draft||!$('#nCustForm'))return;
+  if(draft.custId&&!getCust(draft.custId)){draft.custId='';$('#nCust').value='';$('#nCustQ').value=''}
+  $('#nCustForm').style.display=draft.newCust?'':'none';
+  const nt=$('#nCustNote');if(nt)nt.textContent=draft.newCust?'New customer: fill in the details below.':draft.custId?'':'Search above, or add a new customer.';
+  renderPhotos();
+}
 function renderItems(){
   $('#itemRows').innerHTML=draft.items.map((it,i)=>`<tr><td><input aria-label="Description" value="${esc(it.desc)}" placeholder="e.g. Chain, bangle" oninput="draft.items[${i}].desc=this.value"></td>
   <td><select aria-label="Karat" onchange="draft.items[${i}].karat=+this.value;calcNew()">${[24,22,21,20,18,14].map(k=>`<option ${k===it.karat?'selected':''}>${k}</option>`).join('')}</select></td>
@@ -2275,11 +2335,17 @@ function renderPhotos(){
   if(!src&&sel){const c=getCust(sel);if(c&&c.photo){src=blob(c.photo);saved=true}}
   cp.innerHTML=src?`<img class="thumb" src="${src}" alt="Customer photo" onerror="this.remove()">${saved?'<small>Saved photo (take or browse a new one to replace it)</small>':`<button class="red sm" onclick="URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto=null;renderPhotos()">Remove</button>`}`:'';
   op.innerHTML=draft.orn.map((d,i)=>`<div><img class="thumb" src="${d.url}" alt="Ornament photo"><button class="red sm" onclick="URL.revokeObjectURL(draft.orn[${i}].url);draft.orn.splice(${i},1);renderPhotos()">Remove</button></div>`).join('');
+  const ip=$('#idPrev');if(!ip)return;
+  let isrc=draft.idPhoto&&draft.idPhoto.url,isaved=false;
+  if(!isrc&&sel){const c=getCust(sel);if(c&&c.idPhoto){isrc=blob(c.idPhoto);isaved=!!isrc;if(!isrc)ensurePhotos([c.idPhoto]).then(()=>{if(blob(c.idPhoto)&&$('#nCust')&&$('#nCust').value===sel)renderPhotos()}).catch(()=>{})}}
+  ip.innerHTML=isrc?`<img class="thumb" src="${isrc}" alt="Aadhaar / ID card copy" onerror="this.remove()">${isaved?'<small>Saved ID copy (take or browse a new one to replace it)</small>':`<button class="red sm" onclick="URL.revokeObjectURL(draft.idPhoto.url);draft.idPhoto=null;renderPhotos()">Remove</button>`}`:'';
 }
 async function createLoan(){if(!need('loan'))return;
   const s=db.settings,err=m=>{$('#nErr').textContent=m;return false};
   if(boot!=='ready'||unconfirmed)return err('Still connecting to the database. Wait a moment and try again.');
   let custId=$('#nCust').value,newC=null;
+  if(custId&&!getCust(custId))return err('That customer is no longer in the list. Search again.');
+  if(!custId&&!draft.newCust)return err('Choose the customer: search by name or phone, or press + Add new customer.');
   if(!custId){
     const name=$('#nName').value.trim(),phone=$('#nPhone').value.trim();
     if(!name||!phone)return err('Enter the customer name and phone number.');
@@ -2303,9 +2369,10 @@ async function createLoan(){if(!need('loan'))return;
   if(pkt&&db.loans.some(l=>live(l)&&l.packet&&l.packet.no===pkt))return err('Packet number '+pkt+' is already used by an active loan.');
   if(!await lockGuard(date,'new loan dated '+dmy(date)))return err('The loan date is in a closed month.');
   err('');const btn=$('#issueBtn');btn.disabled=true;btn.textContent='Saving…';
-  let custPhotoId=null;const ornIds=[];
+  let custPhotoId=null,idPhotoId=null;const ornIds=[];
   try{
     if(draft.custPhoto&&assetsNS)custPhotoId=await upPhoto(draft.custPhoto.blob);
+    if(draft.idPhoto&&assetsNS)idPhotoId=await upPhoto(draft.idPhoto.blob);
     if(assetsNS)for(const p of draft.orn)ornIds.push(await upPhoto(p.blob));
   }catch(e){btn.disabled=false;btn.textContent='Issue loan & show pledge ticket';return err(upErr(e)+'. Remove the photos or try again. Nothing was saved.')}
   await syncNow();seedChart();
@@ -2318,8 +2385,10 @@ async function createLoan(){if(!need('loan'))return;
   s.nextNo=n+1;
   addTxn(l,{date,type:'issue',amount:P,int:0,pen:0,prin:0,acc,note:'Loan disbursed'});
   if(fee>0)addTxn(l,{date,type:'fee',amount:fee,int:0,pen:0,prin:0,acc,note:'Processing fee'});
-  if(newC){if(custPhotoId)newC.photo=custPhotoId;addDoc('customers',newC)}
-  else if(custPhotoId){const c=getCust(custId);const old=c.photo;c.photo=custPhotoId;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
+  if(newC){if(custPhotoId)newC.photo=custPhotoId;if(idPhotoId)newC.idPhoto=idPhotoId;addDoc('customers',newC)}
+  else{const c=getCust(custId);
+    if(custPhotoId){const old=c.photo;c.photo=custPhotoId;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
+    if(idPhotoId){const old=c.idPhoto;c.idPhoto=idPhotoId;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}}
   addDoc('loans',l);save();newDraft();
   location.hash='loans';toast('Loan '+l.no+' issued');
   printTicket(l.id);
@@ -2513,10 +2582,10 @@ async function removeLogo(){if(!need('admin'))return;
 }
 
 /* ============ PHOTO CAPTURE: camera, file or paste ============ */
-// Slots: 'nc' new-loan customer, 'no' new-loan ornaments, 'ce' customer form, 'lc:<cust>:<loan>' and 'lo:<loan>' on an existing loan.
+// Slots: 'nc' new-loan customer, 'na' new-loan Aadhaar / ID copy, 'no' new-loan ornaments, 'ce' customer form, 'ci' ID copy on the customer form, 'lc:<cust>:<loan>' and 'lo:<loan>' on an existing loan.
 const isTouch=()=>matchMedia('(pointer:coarse)').matches;
 const slotMulti=s=>s==='no'||s.startsWith('lo:');
-let pasteSlot=null,cePhoto=null,camStream=null,camSlot=null;
+let pasteSlot=null,cePhoto=null,ciPhoto=null,camStream=null,camSlot=null;
 function photoBtns(slot){
   const S=esc(slot),m=slotMulti(slot);
   return`<div class="tools" style="margin:2px 0 4px"><button type="button" class="sm" onclick="takePhoto('${S}')">Take photo</button><button type="button" class="sec sm" onclick="browsePhoto('${S}')">Browse file${m?'s':''}</button><button type="button" class="sec sm" onclick="armPaste('${S}')">Paste</button></div>`;
@@ -2563,9 +2632,12 @@ document.addEventListener('paste',e=>{
 });
 async function gotPhotos(slot,files){if(!need('photo'))return;
   if(slot==='logo')return setLogo(files[0]);
-  const blobs=[];for(const f of files){try{blobs.push(await compress(f))}catch(e){toast(/\.(heic|heif)$/i.test(f.name||'')||/heic|heif/i.test(f.type||'')?'This is an iPhone HEIC photo, which this browser cannot open. Use "Take photo", or send the photo as JPG (iPhone: Settings › Camera › Formats › Most Compatible).':'Could not read that image: '+(f.name||'file'))}}
+  const idCopy=slot==='na'||slot==='ci';   // ID cards keep more detail so the numbers stay readable
+  const blobs=[];for(const f of files){try{blobs.push(await (idCopy?compress(f,1600,.82):compress(f)))}catch(e){toast(/\.(heic|heif)$/i.test(f.name||'')||/heic|heif/i.test(f.type||'')?'This is an iPhone HEIC photo, which this browser cannot open. Use "Take photo", or send the photo as JPG (iPhone: Settings › Camera › Formats › Most Compatible).':'Could not read that image: '+(f.name||'file'))}}
   if(!blobs.length)return;
   if(slot==='nc'){if(!draft)return;if(draft.custPhoto)URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};renderPhotos()}
+  else if(slot==='na'){if(!draft)return;if(draft.idPhoto)URL.revokeObjectURL(draft.idPhoto.url);draft.idPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};renderPhotos()}
+  else if(slot==='ci'){if(ciPhoto)URL.revokeObjectURL(ciPhoto.url);ciPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};const p=$('#ciPrev');if(p)p.innerHTML=`<img class="thumb" src="${ciPhoto.url}" alt="New ID copy"><small>New ID copy. It is saved when you press Save.</small>`}
   else if(slot==='no'){if(!draft)return;for(const b of blobs){if(draft.orn.length>=6){toast('Maximum 6 ornament photos');break}draft.orn.push({blob:b,url:URL.createObjectURL(b)})}renderPhotos()}
   else if(slot==='ce'){if(cePhoto)URL.revokeObjectURL(cePhoto.url);cePhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};const p=$('#cePrev');if(p)p.innerHTML=`<img class="thumb" src="${cePhoto.url}" alt="New customer photo"><small>New photo. It is saved when you press Save.</small>`}
   else if(slot.startsWith('lc:')){const [,cid,lid]=slot.split(':');await setCustPhotoBlob(cid,blobs[0],lid)}
@@ -2649,13 +2721,14 @@ function customers(){
   const list=db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name));
   return`<h2>Customers</h2><div class="tools"><button onclick="editCust()">+ Add customer</button></div>
   <div class="card tw"><table><thead><tr><th>Name</th><th>Phone</th><th>ID</th><th>Address</th><th class="n">Loans</th><th></th></tr></thead><tbody>${
-  list.length?list.map(c=>`<tr><td>${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.idType)} ${esc(c.idNo)}</td><td>${esc(c.addr)}</td><td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td><td><button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" style="color:var(--mut)">No customers yet. Add one here or when you issue a loan.</td></tr>'}</tbody></table></div>`;
+  list.length?list.map(c=>`<tr><td>${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.idType)} ${esc(c.idNo)}${c.idPhoto&&can('customer')?` <button class="sec sm" onclick="viewIdCopy('${esc(c.id)}')">View ID copy</button>`:''}</td><td>${esc(c.addr)}</td><td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td><td><button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" style="color:var(--mut)">No customers yet. Add one here or when you issue a loan.</td></tr>'}</tbody></table></div>`;
 }
 function editCust(id){if(!need('customer'))return;
-  const c=id?getCust(id):{};cePhoto=null;
+  const c=id?getCust(id):{};cePhoto=null;ciPhoto=null;
   openModal(`<h2>${id?'Edit':'Add'} customer</h2><div class="row"><div><label for="cName">Full name *</label><input id="cName" value="${esc(c.name)}"></div><div><label for="cPhone">Phone *</label><input id="cPhone" value="${esc(c.phone)}"></div>
   <div><label for="cIdT">ID type</label><input id="cIdT" value="${esc(c.idType||'Aadhaar')}"></div><div><label for="cIdN">ID number</label><input id="cIdN" value="${esc(c.idNo)}"></div>
-  ${assetsNS?`<div style="grid-column:1/-1"><span class="lab">Photo (optional)</span>${photoBtns('ce')}<div id="cePrev">${c.photo?`<img class="thumb" src="${blob(c.photo)}" alt="Current photo" onerror="this.remove()">`:''}</div></div>`:''}
+  ${assetsNS?`<div style="grid-column:1/-1"><span class="lab">Photo (optional)</span>${photoBtns('ce')}<div id="cePrev">${c.photo?`<img class="thumb" src="${blob(c.photo)}" alt="Current photo" onerror="this.remove()">`:''}</div></div>
+  <div style="grid-column:1/-1"><span class="lab">Aadhaar / ID card copy (optional)</span>${photoBtns('ci')}<div id="ciPrev">${c.idPhoto&&blob(c.idPhoto)?`<img class="thumb" src="${blob(c.idPhoto)}" alt="Current ID copy" onerror="this.remove()">`:''}</div></div>`:''}
   <div style="grid-column:1/-1"><label for="cAddr">Address</label><input id="cAddr" value="${esc(c.addr)}"></div></div>
   <div id="cErr" class="err"></div><div class="tools"><button onclick="saveCust('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
@@ -2664,12 +2737,21 @@ async function saveCust(id){if(!need('customer'))return;
   if(!name||!phone){$('#cErr').textContent='Name and phone are required.';return}
   if(boot!=='ready'||unconfirmed){$('#cErr').textContent='Still connecting to the database. Wait a moment and try again.';return}
   const o={name,phone,idType:$('#cIdT').value.trim(),idNo:$('#cIdN').value.trim(),addr:$('#cAddr').value.trim()};
-  const f=cePhoto&&cePhoto.blob;let pid=null;
+  const f=cePhoto&&cePhoto.blob,fi=ciPhoto&&ciPhoto.blob;let pid=null,iid=null;
   if(f){try{pid=await upPhoto(f)}catch(e){$('#cErr').textContent=upErr(e)+'. Save without a photo or try again.';return}}
+  if(fi){try{iid=await upPhoto(fi)}catch(e){if(pid&&assetsNS)assetsNS.delete(pid).catch(()=>{});$('#cErr').textContent=upErr(e)+'. Save without the ID copy or try again.';return}}
   let cust;
   if(id){cust=getCust(id);Object.assign(cust,o)}else{cust=Object.assign({id:uid(),created:today()},o);addDoc('customers',cust)}
   if(pid){const old=cust.photo;cust.photo=pid;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
+  if(iid){const old=cust.idPhoto;cust.idPhoto=iid;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
   save();closeModal();refresh();
+}
+async function viewIdCopy(id){if(!need('customer'))return;
+  const c=getCust(id);if(!c||!c.idPhoto)return;
+  try{await ensurePhotos([c.idPhoto])}catch(e){}
+  const u=blob(c.idPhoto);
+  openModal(`<h2>${esc(c.idType||'ID')} copy — ${esc(c.name)}</h2>${u?`<img src="${u}" alt="Aadhaar / ID card copy" style="max-width:100%;border:1px solid var(--line);border-radius:8px">`:'<div class="warn">The ID copy photo could not be found in the photos folder.</div>'}
+  <div class="tools"><button class="sec" onclick="closeModal()">Close</button></div>`);
 }
 
 /* ============ OVERDUE & AUCTION ============ */
@@ -3534,7 +3616,7 @@ function saveSettings(){if(!need('admin'))return;
 async function exportBackup(withPhotos){if(!need('export'))return;
   const out={version:3,settings:db.settings};COLS.forEach(c=>out[c]=db[c]);
   if(withPhotos){
-    const ids=new Set();db.customers.forEach(c=>c.photo&&ids.add(c.photo));db.loans.forEach(l=>(l.photos||[]).forEach(p=>ids.add(p)));
+    const ids=new Set();db.customers.forEach(c=>{if(c.photo)ids.add(c.photo);if(c.idPhoto)ids.add(c.idPhoto)});db.loans.forEach(l=>(l.photos||[]).forEach(p=>ids.add(p)));
     out.photos={};let n=0;
     for(const id of ids){if(!blob(id))continue;toast('Preparing photos '+(++n)+' of '+ids.size+'…');try{out.photos[id]=await urlToData(blob(id))}catch(e){}}
   }
@@ -3559,6 +3641,7 @@ async function importBackup(f){if(!need('admin'))return;
     for(const c of d.customers){
       if(!c||!c.id)continue;const ex=getCust(c.id);
       c.photo=ex&&ex.photo?ex.photo:await mapPhoto(c.photo);if(!c.photo)delete c.photo;
+      c.idPhoto=ex&&ex.idPhoto?ex.idPhoto:await mapPhoto(c.idPhoto);if(!c.idPhoto)delete c.idPhoto;
       put('customers',c);if(++done%10===0)say(`Importing… ${done} of ${d.customers.length+d.loans.length}`);
     }
     for(const l of d.loans){
@@ -3576,7 +3659,7 @@ async function importBackup(f){if(!need('admin'))return;
 }
 
 const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,hr,accounts,reports,setup};
-const AFTER={newloan:()=>{renderItems();if(draft.schemeId&&$('#nScheme'))applyScheme();calcNew();renderPhotos()}};
+const AFTER={newloan:()=>{renderItems();if(draft.schemeId&&$('#nScheme'))applyScheme();calcNew();showCustMode()}};
 route();
 start();
 </script>
