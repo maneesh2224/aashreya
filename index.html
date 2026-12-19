@@ -1137,7 +1137,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='19-12-2026 15:30';
+const APP_BUILD='19-12-2026 16:24';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1973,6 +1973,63 @@ function offerReceipt(l,t){if(!t)return;const c=getCust(l.custId)||{},b=$('#waBa
   b.innerHTML=`<span>✓ ${t.type==='topup'?'Paid out':'Received'} <b>${money(t.amount)}</b> · ${esc(l.no)} · ${esc(c.name||'')}</span><button class="sm" style="background:#25d366;color:#fff" onclick="waBarGo('${esc(l.id)}','${esc(t.id)}')">📲 Send receipt on WhatsApp</button><button class="sm sec" onclick="$('#waBar').style.display='none'" aria-label="Close">✕</button>`;
   b.style.display='flex';clearTimeout(offerReceipt.t);offerReceipt.t=setTimeout(()=>{b.style.display='none'},120000)}
 function waBarGo(lid,tid){$('#waBar').style.display='none';printReceipt(lid,tid);waOpen()}
+/* ============ PADDLE OCR in the browser (reads ID cards much better than Tesseract) ============ */
+// PP-OCR text detection + English recognition models, run with onnxruntime-web. About 20 MB downloaded once
+// (the browser keeps it); everything runs on this device. If it cannot be loaded, the Tesseract reader is used.
+const ORT_V='1.20.1',PPO='https://cdn.jsdelivr.net/npm/paddleocr-browser@1.0.4/dist/';
+let ppP=null;
+function loadScriptOnce(src,test){return new Promise((res,rej)=>{if(test())return res();const s=document.createElement('script');s.src=src;s.onload=()=>test()?res():rej(new Error('load'));s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)})}
+function loadPP(){return ppP||(ppP=(async()=>{
+  await loadScriptOnce('https://cdn.jsdelivr.net/npm/onnxruntime-web@'+ORT_V+'/dist/ort.wasm.min.js',()=>!!window.ort);
+  ort.env.wasm.wasmPaths='https://cdn.jsdelivr.net/npm/onnxruntime-web@'+ORT_V+'/dist/';ort.env.wasm.numThreads=1;
+  const opt={executionProviders:['wasm'],graphOptimizationLevel:'all'};
+  const [det,rec,dict]=await Promise.all([ort.InferenceSession.create(PPO+'ppocr_det.onnx',opt),ort.InferenceSession.create(PPO+'rec_en_PP-OCRv3_infer.onnx',opt),fetch(PPO+'dict_en.txt').then(r=>{if(!r.ok)throw new Error('dict');return r.text()})]);
+  const L=dict.replace(/\r/g,'').split('\n');if(L[L.length-1]==='')L.pop();
+  return{det,rec,chars:['',...L,' ']}})().catch(e=>{ppP=null;throw e}))}
+function ppCanvas(bmp,deg,maxSide){const k=Math.min(1,maxSide/Math.max(bmp.width,bmp.height)),w=Math.round(bmp.width*k),h=Math.round(bmp.height*k),rot=deg===90||deg===270;
+  const c=document.createElement('canvas');c.width=rot?h:w;c.height=rot?w:h;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';
+  x.translate(c.width/2,c.height/2);x.rotate((deg||0)*Math.PI/180);x.drawImage(bmp,-w/2,-h/2,w,h);return c}
+// Text boxes: the detector gives a probability map; connected areas above 0.3 become boxes, grown a little (DB "unclip").
+async function ppDetect(P,src){
+  const W=src.width,H=src.height,r=Math.min(1.6,960/Math.min(W,H),1920/Math.max(W,H)),w=Math.max(32,Math.round(W*r/32)*32),h=Math.max(32,Math.round(H*r/32)*32);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,n=w*h,t=new Float32Array(3*n),M=[0.485,0.456,0.406],S=[0.229,0.224,0.225];
+  for(let i=0;i<n;i++)for(let ch=0;ch<3;ch++)t[ch*n+i]=(d[4*i+ch]/255-M[ch])/S[ch];
+  const out=await P.det.run({[P.det.inputNames[0]]:new ort.Tensor('float32',t,[1,3,h,w])}),m=out[P.det.outputNames[0]].data;
+  const seen=new Uint8Array(n),boxes=[],st=new Int32Array(n),sx=W/w,sy=H/h;
+  for(let i=0;i<n;i++){if(seen[i]||m[i]<0.3)continue;let top=0,x0=w,x1=0,y0=h,y1=0,sum=0,cnt=0,mx=0,my=0,mxx=0,myy=0,mxy=0;st[top++]=i;seen[i]=1;
+    while(top){const j=st[--top],jx=j%w,jy=(j/w)|0;sum+=m[j];cnt++;mx+=jx;my+=jy;mxx+=jx*jx;myy+=jy*jy;mxy+=jx*jy;if(jx<x0)x0=jx;if(jx>x1)x1=jx;if(jy<y0)y0=jy;if(jy>y1)y1=jy;
+      for(const k of [j-1,j+1,j-w,j+w]){if(k<0||k>=n||seen[k]||m[k]<0.3)continue;if((k===j-1&&jx===0)||(k===j+1&&jx===w-1))continue;seen[k]=1;st[top++]=k}}
+    const bw=x1-x0+1,bh=y1-y0+1;if(cnt<12||Math.min(bw,bh)<3||sum/cnt<0.6)continue;
+    // the line's direction and size from the spread of its pixels (a rotated rectangle)
+    mx/=cnt;my/=cnt;const cxx=mxx/cnt-mx*mx,cyy=myy/cnt-my*my,cxy=mxy/cnt-mx*my;let ang=0.5*Math.atan2(2*cxy,cxx-cyy);
+    const tr=cxx+cyy,det=cxx*cyy-cxy*cxy,l1=tr/2+Math.sqrt(Math.max(0,tr*tr/4-det)),l2=Math.max(0.25,tr/2-Math.sqrt(Math.max(0,tr*tr/4-det)));
+    let L=Math.sqrt(12*l1),T=Math.sqrt(12*l2);if(Math.abs(ang)>Math.PI/4){/* a mostly vertical box: keep it upright for the size test */}
+    const dd=L*T*1.6/(2*(L+T));L+=2*dd;T+=2*dd;
+    boxes.push({cx:mx*sx+sx/2,cy:my*sy+sy/2,ang,L:L*sx,T:T*sy,x0:Math.max(0,(x0-dd)*sx),y0:Math.max(0,(y0-dd)*sy),x1:Math.min(W,(x1+1+dd)*sx),y1:Math.min(H,(y1+1+dd)*sy)})}
+  return boxes}
+// Each box is read as one line of text (CTC decoding of the recogniser output).
+async function ppRecognize(P,src,boxes){
+  const rotOK=b=>b.L&&Math.abs(b.ang)<0.35&&b.L>b.T*1.3,ratio=b=>rotOK(b)?b.L/Math.max(1,b.T):(b.x1-b.x0)/Math.max(1,b.y1-b.y0);
+  const out=[],IH=48,sorted=boxes.map((b,i)=>({b,i,r:ratio(b)})).sort((a,b)=>a.r-b.r);
+  for(let s=0;s<sorted.length;s+=8){const grp=sorted.slice(s,s+8),MW=Math.min(1600,Math.max(320,Math.ceil(IH*Math.max(...grp.map(g=>g.r))))),N=grp.length,t=new Float32Array(N*3*IH*MW);
+    grp.forEach((g,gi)=>{const b=g.b,tw=Math.min(MW,Math.max(8,Math.ceil(IH*g.r))),c=document.createElement('canvas');c.width=tw;c.height=IH;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';
+      if(rotOK(b)){x.save();x.scale(tw/b.L,IH/b.T);x.translate(b.L/2,b.T/2);x.rotate(-b.ang);x.drawImage(src,-b.cx,-b.cy);x.restore()}else x.drawImage(src,b.x0,b.y0,b.x1-b.x0,b.y1-b.y0,0,0,tw,IH);const d=x.getImageData(0,0,tw,IH).data,base=gi*3*IH*MW;
+      for(let yy=0;yy<IH;yy++)for(let xx=0;xx<tw;xx++){const p=4*(yy*tw+xx);for(let ch=0;ch<3;ch++)t[base+ch*IH*MW+yy*MW+xx]=(d[p+ch]/255-0.5)/0.5}});
+    const o=await P.rec.run({[P.rec.inputNames[0]]:new ort.Tensor('float32',t,[N,3,IH,MW])}),R=o[P.rec.outputNames[0]],[,T,C]=R.dims,pr=R.data;
+    grp.forEach((g,gi)=>{let txt='',cs=0,cn=0,last=0;for(let k=0;k<T;k++){let bi=0,bv=-1;const off=(gi*T+k)*C;for(let c2=0;c2<C;c2++){const v=pr[off+c2];if(v>bv){bv=v;bi=c2}}
+        if(bi!==0&&bi!==last){txt+=P.chars[bi]||'';cs+=bv;cn++}last=bi}
+      out[g.i]={...g.b,text:txt.trim(),conf:cn?cs/cn:0}})}
+  return out}
+// Lines top to bottom; boxes side by side on one row are joined left to right.
+function ppLines(items){const L=items.filter(x=>x&&x.text&&x.conf>=0.72&&/[A-Za-z0-9]{2}/.test(x.text)).sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1));const rows=[];
+  for(const it of L){const cy=(it.y0+it.y1)/2,hh=it.y1-it.y0,row=rows.find(r=>Math.abs(r.cy-cy)<Math.min(r.h,hh)*0.45);if(row){row.items.push(it)}else rows.push({cy,h:hh,items:[it]})}
+  return rows.map(r=>r.items.sort((a,b)=>a.x0-b.x0).map(i=>i.text).join(' '))}
+async function ppRead(bmp,deg){const P=await loadPP(),src=ppCanvas(bmp,deg,2000),boxes=await ppDetect(P,src),items=await ppRecognize(P,src,boxes);
+  const good=items.filter(x=>x&&x.conf>=0.72&&/[A-Za-z0-9]{2}/.test(x.text));return{lines:ppLines(items),good:good.length,score:good.reduce((s,x)=>s+x.conf*x.text.length,0),tall:boxes.filter(b=>b.y1-b.y0>1.6*(b.x1-b.x0)).length,wide:boxes.filter(b=>b.x1-b.x0>1.6*(b.y1-b.y0)).length}}
+async function readIdDocPP(blob,hint){const bmp=await createImageBitmap(blob);let r=await ppRead(bmp,0),deg=0;
+  if(r.tall>r.wide*1.5&&r.good<8||r.good<4){for(const dg of [270,90,180]){const q=await ppRead(bmp,dg);if(q.score>r.score*1.2){r=q;deg=dg}if(r.good>=6&&r.tall<=r.wide)break}}
+  const o=parseIdText(r.lines.join('\n'),hint);o._g=r.good;o._deg=deg;return o}
 /* ============ ID DOCUMENT PHOTO → CUSTOMER DETAILS ============ */
 // When an ID document photo is added, its text is read in the browser (Tesseract OCR, English) and the customer's
 // name, ID type and number, date of birth and address are filled into the EMPTY fields only, marked yellow to check.
@@ -1986,13 +2043,51 @@ function loadOCR(){return ocrP||(ocrP=(async()=>{
     if(!ok)throw new Error('The text reader could not be downloaded. Check the internet connection.')}
   return Tesseract.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@'+OCR_V+'/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@'+OCR_V,langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',logger:()=>{}});
 })().catch(e=>{ocrP=null;throw e}))}
-// A photo prepared for reading: grey, contrast stretched, about 2000 px wide.
-async function ocrImage(blob){const bmp=await createImageBitmap(blob),k=Math.min(2.2,2000/Math.max(bmp.width,bmp.height));
-  const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);const x=c.getContext('2d');x.drawImage(bmp,0,0,c.width,c.height);
-  const im=x.getImageData(0,0,c.width,c.height),d=im.data;let lo=255,hi=0;const g=new Uint8ClampedArray(d.length/4);
-  for(let i=0,j=0;i<d.length;i+=4,j++){const v=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000;g[j]=v;if(v<lo)lo=v;if(v>hi)hi=v}
-  const sc=hi-lo>20?255/(hi-lo):1;for(let i=0,j=0;i<d.length;i+=4,j++){const v=Math.max(0,Math.min(255,(g[j]-lo)*sc));d[i]=d[i+1]=d[i+2]=v}
+// A photo prepared for reading: grey, uneven light flattened, contrast stretched, about 2600 px on the long side, turned by deg.
+async function ocrImage(blob,deg,flat){const bmp=blob instanceof ImageBitmap?blob:await createImageBitmap(blob),k=Math.min(2.5,2600/Math.max(bmp.width,bmp.height));
+  const w=Math.round(bmp.width*k),h=Math.round(bmp.height*k),rot=deg===90||deg===270,c=document.createElement('canvas');c.width=rot?h:w;c.height=rot?w:h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.translate(c.width/2,c.height/2);x.rotate((deg||0)*Math.PI/180);x.drawImage(bmp,-w/2,-h/2,w,h);x.setTransform(1,0,0,1,0,0);
+  const im=x.getImageData(0,0,c.width,c.height),d=im.data,n=c.width*c.height,g=new Float32Array(n);
+  for(let i=0;i<n;i++)g[i]=(d[4*i]*299+d[4*i+1]*587+d[4*i+2]*114)/1000;
+  if(flat){const bg=boxBlur(g,c.width,c.height,Math.max(8,Math.round(Math.max(c.width,c.height)/40)));for(let i=0;i<n;i++)g[i]=Math.min(255,255*g[i]/Math.max(30,bg[i]+8))}
+  const hist=new Uint32Array(256);for(let i=0;i<n;i++)hist[g[i]|0]++;let lo=0,cum=0;for(;lo<255&&cum<n*0.005;lo++)cum+=hist[lo];let hi=255;cum=0;for(;hi>0&&cum<n*0.005;hi--)cum+=hist[hi];
+  const sc=hi>lo+10?255/(hi-lo):1;for(let i=0;i<n;i++){const v=Math.max(0,Math.min(255,(g[i]-lo)*sc));d[4*i]=d[4*i+1]=d[4*i+2]=v}
   x.putImageData(im,0,0);return c}
+function boxBlur(src,w,h,r){const t=new Float32Array(w*h),o=new Float32Array(w*h),k=2*r+1;
+  for(let y=0;y<h;y++){let s=0;const row=y*w;for(let x=-r;x<=r;x++)s+=src[row+Math.min(w-1,Math.max(0,x))];for(let x=0;x<w;x++){t[row+x]=s/k;s+=src[row+Math.min(w-1,x+r+1)]-src[row+Math.max(0,x-r)]}}
+  for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=t[Math.min(h-1,Math.max(0,y))*w+x];for(let y=0;y<h;y++){o[y*w+x]=s/k;s+=t[Math.min(h-1,y+r+1)*w+x]-t[Math.max(0,y-r)*w+x]}}
+  return o}
+// One reading of the picture. Only words read with confidence are kept, so Malayalam or Hindi text, which the
+// English reader turns into nonsense with low confidence, drops out instead of ending up in the name or address.
+async function ocrPass(w,canvas,psm){await w.setParameters({tessedit_pageseg_mode:String(psm)});const r=await w.recognize(canvas,{},{text:true,blocks:true});
+  const L=[];let good=0;
+  for(const b of r.data.blocks||[])for(const pg of b.paragraphs||[])for(const l of pg.lines||[]){
+    const ws=l.words.filter(x=>x.confidence>=(/^[\d\/\-.:,]+$/.test(x.text)?45:60)&&/[A-Za-z0-9]/.test(x.text)||x.confidence>=85&&/^[-:\/,]$/.test(x.text));
+    if(ws.length){L.push(ws.map(x=>x.text).join(' '));good+=ws.filter(x=>/[A-Za-z0-9]{2}/.test(x.text)).length}}
+  return{text:L.join('\n'),good}}
+const idScore=o=>(o.idNo?3:0)+(o.name?2:0)+(o.dob?2:0)+(o.addr?2:0);
+// Are the text lines across (0) or up and down (90)? Rows of an upright card alternate between text and gaps,
+// so the row sums vary much more than the column sums. Cheap: a 400 px copy.
+function textAxis(bmp){const k=400/Math.max(bmp.width,bmp.height),w=Math.max(1,Math.round(bmp.width*k)),h=Math.max(1,Math.round(bmp.height*k)),c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(bmp,0,0,w,h);const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);for(let i=0;i<w*h;i++)g[i]=d[4*i]*.3+d[4*i+1]*.59+d[4*i+2]*.11;
+  const bl=boxBlur(g,w,h,6),R=new Float32Array(h),C=new Float32Array(w);for(let y=0;y<h;y++)for(let xx=0;xx<w;xx++){const v=bl[y*w+xx]-g[y*w+xx]>18?1:0;R[y]+=v;C[xx]+=v}
+  const jag=A=>{let s=0;for(let i=1;i<A.length;i++)s+=Math.abs(A[i]-A[i-1]);return s/(A.reduce((a,b)=>a+b,0)+1)};return jag(R)>=jag(C)*1.15?0:jag(C)>=jag(R)*1.15?90:-1}
+function idMerge(best,o){for(const k of ['name','idNo','dob','addr'])if(!best[k]&&o[k])best[k]=o[k];if(!best.kind&&o.kind)best.kind=o.kind;return best}
+// Reads a document photo, trying as few readings as needed: as taken, light-flattened, scattered-text mode, other way up.
+async function readIdDocTess(blob,hint){
+  const w=await loadOCR(),bmp=await createImageBitmap(blob),ax=textAxis(bmp);
+  const want=/aadh?ar/i.test(hint||'')?5:7,done=o=>idScore(o)>=want||idScore(o)>=5&&o.idNo&&(o.name||o.addr)&&o.dob;
+  let best={kind:''},deg=0;
+  const pass=async(dg,flat,psm)=>{const r=await ocrPass(w,await ocrImage(bmp,dg,flat),psm);const o=parseIdText(r.text,hint);o._g=r.good;return o};
+  try{
+    let o=await pass(0,false,3);best=idMerge(best,o);
+    if(!done(best)){const others=ax===90?[270,90]:ax===0?(o._g<6?[180]:[]):[270,90,180];
+      for(const dg of others){const q=await pass(dg,false,3);if(idScore(q)*10+q._g>idScore(o)*10+o._g){o=q;deg=dg}}
+      if(deg)best=idMerge(o,best)}
+    if(!done(best))best=idMerge(best,await pass(deg,true,3));
+    if(!done(best))best=idMerge(best,await pass(deg,false,11));
+    return best}
+  finally{await w.setParameters({tessedit_pageseg_mode:'3'})}}
 const titleCase=s=>String(s||'').toLowerCase().replace(/(^|[\s.'-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\s+/g,' ').trim();
 const isoFrom=(d,m,y)=>{d=+d;m=+m;y=+y;if(y<1900||y>new Date().getFullYear()||m<1||m>12||d<1||d>31)return'';return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')};
 // PAN-shaped token with the usual OCR mix-ups fixed (O/0, I/1, S/5, B/8, Z/2) by position.
@@ -2023,12 +2118,19 @@ function parseIdText(raw,hint){
     const lab=L.findIndex(s=>/(^|[^a-z])name\b/i.test(s)&&!/father|husband|mother|guardian/i.test(s));
     if(lab>=0){const inl=nameLike(L[lab].split(/name\s*[:：.]?/i).slice(1).join(' '));o.name=inl||nameLike(L[lab+1])}
     if(!o.name&&o.kind==='PAN'){const i=L.findIndex(s=>/INCOME\s*TAX|GOVT|GOVERNMENT/i.test(s));for(let j=i+1;j>0&&j<Math.min(L.length,i+4);j++){const n=nameLike(L[j]);if(n&&n===n.toUpperCase()){o.name=n;break}}}
-    if(!o.name&&o.kind==='Aadhaar'){const i=L.findIndex(s=>/DOB|Date\s*of\s*Birth|Year\s*of\s*Birth|जन्म/i.test(s));for(let j=i-1;j>=0&&j>=i-3;j--){const n=nameLike(L[j]);if(n){o.name=n;break}}}
-    if(o.name)o.name=titleCase(o.name)}
+    if(!o.name&&o.kind==='Aadhaar'){const dd=o.dob?o.dob.split('-').reverse().join('/'):'#';let i=L.findIndex(s=>/DOB|Date\s*of\s*Birth|Year\s*of\s*Birth|जन्म/i.test(s));if(i<0)i=L.findIndex(s=>s.replace(/\s/g,'').includes(dd)||/\b(19|20)\d{2}\b/.test(s)&&/\d{2}\s*[\/.-]\s*\d{2}/.test(s));for(let j=i-1;j>=0&&j>=i-3;j--){const n=nameLike(L[j]);if(n){o.name=n;break}}}
+    if(o.name)o.name=titleCase(o.name.replace(/([a-z])([A-Z])$/,'$1 $2').replace(/([a-z])([A-Z])(?=\s|$)/g,'$1 $2'))}
   // address (Aadhaar back side, licence, voter ID): from "Address" to the 6-digit PIN code
-  const am=T.match(/Address\s*[:：]?\s*([\s\S]{8,260}?\b\d{6}\b)/i);
+  const am=T.match(/(?:A?dd?re?s?s?|വിലാസം)\s*[:：.]?\s*([\s\S]{8,260}?\d{6}\b)/i)||T.match(/(\b[CSWD]\s?[\/I1l|]\s?O[\s\S]{8,260}?\d{6}\b)/);
   if(am)o.addr=am[1].split('\n').map(s=>s.replace(/[^A-Za-z0-9 ,./:#()-]/g,' ').replace(/^(?:\s*(?:[a-z]{1,3}|[^A-Za-z0-9\s]+)[.,:]?\s+)+(?=[A-Z0-9])/,'').replace(/(?:\s+(?:[a-z]{1,2}|[^A-Za-z0-9\s]+))+\s*$/,'').trim()).filter(s=>s.length>2).join(', ').replace(/\s*,\s*,/g,',').replace(/\s+/g,' ').replace(/,\s*$/,'').trim();
+  if(o.addr){o.addr=o.addr.replace(/\b([WSDC])\s?[\/I1l|]\s?O(?=[\s:.,]|[A-Z][a-z]|$)\s*[:.]?/g,'$1/O: ').replace(/(\w)\.(?=[A-Z])/g,'$1, ').replace(/\bP\s?O\s*[:.]?(?=[A-Z][a-z])/g,'PO: ').replace(/\bDIST\s*[:.]?(?=[A-Z])/gi,'Dist: ').replace(/([A-Za-z,])\s*(\d{6})\b/g,'$1, $2').replace(/\s*-\s*(\d{6})\b/g,' - $1').replace(/\s*,[\s,]*/g,', ').replace(/\b(\S+)(\s*,?\s+\1\b)+/g,'$1').replace(/^[WSDC]\/O\s*,\s*(?=[WSDC]\/O)/,'').replace(/(^|,\s*)[-–:.\s]+(?=[A-Za-z0-9])/g,'$1').replace(/\b(\d{6})\b(?:\s*[-,]?\s*\1\b)+/g,'$1').replace(/,\s*(\d{6})$/,' - $1').replace(/\s*-\s*-\s*/g,' - ').trim();o.addr=o.addr.replace(/\s*,\s*/g,', ').replace(/^[,\s]+|[,\s]+$/g,'')}
   return o}
+// PaddleOCR first (better on real photos); Tesseract if it cannot be loaded or reads nothing useful.
+async function readIdDoc(blob,hint){let o=null;try{o=await readIdDocPP(blob,hint)}catch(e){o=null}
+  if(o&&idScore(o)>=3){   // PaddleOCR sometimes drops the space in a name ("RAVIKUMAR"): take the spacing from Tesseract when both agree
+    if(o.name&&!/\s/.test(o.name)&&o.name.length>=7){try{const t=await readIdDocTess(blob,hint);if(t.name&&t.name.replace(/\s/g,'').toLowerCase()===o.name.toLowerCase())o.name=t.name}catch(e){}}
+    return o}
+  const t=await readIdDocTess(blob,hint);return o?idMerge(o,t):t}
 // Which form the photo was added in: the New Loan customer, or a customer being edited.
 const ID_FORMS={n:{name:'#nName',type:'#nIdType',no:'#nIdNo',dob:'#nDob',addr:'#nAddr',box:'#idPrev'},c:{name:'#cName',type:'#cIdT',no:'#cIdN',dob:'#cDob',addr:'#cAddr',box:'#ciPrev'}};
 function idNote(f,html){const B=$(ID_FORMS[f].box);if(!B)return;let n=$('#idOcr'+f);if(!n){n=document.createElement('div');n.id='idOcr'+f;B.parentNode.insertBefore(n,B)}n.innerHTML=html}
@@ -2040,11 +2142,11 @@ async function idAutoFill(blob,hint,f){
   idNote(f,'<div class="card" style="margin:6px 0;font-size:13px">🔎 Reading the document to fill the customer details…</div>');
   let o=null,src='';
   // 1. Aadhaar Secure QR (exact)
-  try{const q=await readQRText(blob);if(q&&/^\d{200,}$/.test(q.trim())){const d=parseSecureQR(await gunzipBytes(bigDecToBytes(q.trim())));
+  try{const q=await readQRText(blob,true);if(q&&/^\d{200,}$/.test(q.trim())){const d=parseSecureQR(await gunzipBytes(bigDecToBytes(q.trim())));
     const m=/^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(d.dob||'');o={kind:'Aadhaar',name:titleCase(d.name),dob:m?isoFrom(m[1],m[2],m[3]):'',addr:d.address};src='qr';
-    if(f==='n'&&typeof scanAadhaarQR==='function')scanAadhaarQR(blob)}}catch(e){}
+    if(f==='n'&&typeof scanAadhaarQR==='function')scanAadhaarQR(q.trim())}}catch(e){}
   // 2. OCR
-  if(!o){try{const w=await loadOCR(),img=await ocrImage(blob),r=await w.recognize(img);if(run!==idRun)return;o=parseIdText(r.data.text,hint);src='ocr'}
+  if(!o){try{o=await readIdDoc(blob,hint);if(run!==idRun)return;src='ocr'}
     catch(e){if(run===idRun)idNote(f,`<div class="warn" style="margin:6px 0;font-size:13px">Could not read the document automatically (${esc(e.message||String(e))}). Type the details.</div>`);return}}
   if(run!==idRun)return;
   const filled=[],set=(sel,v,lab)=>{const e=$(sel);if(!e||!v)return;if(String(e.value||'').trim())return;e.value=v;e.style.background='#fff3c4';e.addEventListener('input',()=>{e.style.background=''},{once:true});filled.push(lab)};
@@ -2059,6 +2161,50 @@ async function idAutoFill(blob,hint,f){
     :'No details could be read from this photo. Take it again flat, close, in good light and without glare, or type the details.'}
    ${same.length&&f==='n'?`<div style="margin-top:6px;color:var(--red)"><b>This ID number belongs to an existing customer:</b> ${same.map(c=>`${esc(c.name)} (${esc(c.phone||'')}) <button type="button" class="sm" onclick="pickCust('${esc(c.id)}')">Use this customer</button>`).join(' ')}</div>`:''}</div>`);
 }
+/* ============ QR READING: ZXing (much better on dense Aadhaar QR codes) ============ */
+// Order: the phone's own reader (Android Chrome), then ZXing on the photo, then centre crops enlarged and sharpened,
+// then the older jsQR as a last resort. On a computer webcam the QR is read live from the video.
+const ZX_V='2.2.4';let zxP=null;
+function loadZX(){return zxP||(zxP=(async()=>{
+  if(!window.ZXingWASM){let ok=false;for(const src of ['https://cdn.jsdelivr.net/npm/zxing-wasm@'+ZX_V+'/dist/iife/reader/index.js','https://unpkg.com/zxing-wasm@'+ZX_V+'/dist/iife/reader/index.js']){
+    try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)});if(window.ZXingWASM){ok=true;break}}catch(e){}}
+    if(!ok)throw new Error('The QR reader could not be downloaded. Check the internet connection.')}
+  ZXingWASM.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?'https://cdn.jsdelivr.net/npm/zxing-wasm@'+ZX_V+'/dist/reader/'+p:pre+p}});
+  return ZXingWASM})().catch(e=>{zxP=null;throw e}))}
+async function zxRead(x){const Z=await loadZX();const r=await Z.readBarcodes(x,{formats:['QRCode'],tryHarder:true,maxNumberOfSymbols:1});return r&&r[0]&&r[0].isValid&&r[0].text||null}
+async function qrVariants(bmp,read){
+  const W=bmp.width,H=bmp.height,m=Math.min(W,H);
+  const tries=[[0.55,2600,1],[0.38,2400,1],[0.75,2600,1],[0.28,2000,1],[1,2600,0]];
+  for(const [fr,out,sh] of tries){
+    const s=Math.round(m*fr),sx=Math.round((W-s)/2),sy=Math.round((H-s)/2),k=Math.min(3,out/s);
+    const c=document.createElement('canvas');c.width=Math.round(s*k);c.height=Math.round(s*k);const g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(bmp,sx,sy,s,s,0,0,c.width,c.height);
+    let im=g.getImageData(0,0,c.width,c.height);qrPrep(im,sh);
+    const r=await read(im);if(r)return r}
+  return null}
+function qrPrep(im,sharpen){const d=im.data,w=im.width,h=im.height,n=w*h,y=new Float32Array(n);let lo=255,hi=0;
+  for(let i=0;i<n;i++){const v=(d[4*i]*299+d[4*i+1]*587+d[4*i+2]*114)/1000;y[i]=v}
+  let out=y;if(sharpen){const r=Math.max(2,Math.round(w/500)),b=boxBlur(y,w,h,r);out=new Float32Array(n);for(let i=0;i<n;i++)out[i]=y[i]+1.6*(y[i]-b[i])}
+  const hist=new Uint32Array(256);for(let i=0;i<n;i++)hist[Math.max(0,Math.min(255,out[i]|0))]++;let a=0,cum=0;for(;a<255&&cum<n*0.01;a++)cum+=hist[a];let z=255;cum=0;for(;z>0&&cum<n*0.01;z--)cum+=hist[z];
+  const sc=z>a?255/(z-a):1;for(let i=0;i<n;i++){const v=Math.max(0,Math.min(255,(out[i]-a)*sc));d[4*i]=d[4*i+1]=d[4*i+2]=v}}
+async function readQRText(file,quick){
+  const bmp=file instanceof ImageBitmap?file:await createImageBitmap(file);
+  if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:['qr_code']}).detect(bmp);if(r&&r[0]&&r[0].rawValue)return r[0].rawValue}catch(e){}}
+  let zx=true;
+  try{const c=document.createElement('canvas'),k=Math.min(1,3000/Math.max(bmp.width,bmp.height));c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+    const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(bmp,0,0,c.width,c.height);const t=await zxRead(g.getImageData(0,0,c.width,c.height));if(t)return t;
+    if(quick)return null;const v=await qrVariants(bmp,zxRead);if(v)return v}catch(e){zx=false}
+  if(zx&&quick)return null;
+  try{const jsQR=await loadJsQR();for(const max of [1600,2400,1000]){const k=Math.min(1,max/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+    const g=c.getContext('2d');g.drawImage(bmp,0,0,c.width,c.height);const d=g.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'attemptBoth'});if(r&&r.data)return r.data}}catch(e){if(!zx)throw e}
+  return null}
+// Live QR reading from a computer webcam: reads a frame about three times a second until the QR is found.
+let qrLive=0;
+function qrLiveStart(){const run=++qrLive;let busy=false;const v=$('#camV');if(!v)return;
+  const note=document.createElement('div');note.id='qrLiveNote';note.style.cssText='margin-top:8px;font-size:13px;color:var(--mut)';note.textContent='Hold the Aadhaar QR steady in front of the camera, filling most of the picture. It is read automatically.';v.after(note);
+  const tick=async()=>{if(run!==qrLive||!$('#camV'))return;if(!busy&&v.videoWidth){busy=true;try{const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(v,0,0);
+      const t=await zxRead(g.getImageData(0,0,c.width,c.height))||await qrVariants(await createImageBitmap(c),zxRead).catch(()=>null);
+      if(t&&run===qrLive){qrLive++;closeCam();toast('QR read');scanAadhaarQR(t);return}}catch(e){if(run===qrLive)note.textContent='The QR reader could not be loaded. Check the internet connection, or use "QR from file".'}busy=false}
+    setTimeout(tick,300)};tick()}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -2371,16 +2517,6 @@ function loadJsQR(){return jsqrP||(jsqrP=(async()=>{if(window.jsQR)return window
   for(const src of ['https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js']){
     try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)});if(window.jsQR)return window.jsQR}catch(e){}}
   throw new Error('The QR reader could not be loaded. Check the internet connection.')})().catch(e=>{jsqrP=null;throw e}))}
-async function readQRText(file){
-  const bmp=await createImageBitmap(file);
-  if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:['qr_code']}).detect(bmp);if(r&&r[0]&&r[0].rawValue)return r[0].rawValue}catch(e){}}
-  const jsQR=await loadJsQR();
-  for(const max of [1600,2400,1000]){   // dense QR: try a few sizes
-    const k=Math.min(1,max/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
-    const g=c.getContext('2d');g.drawImage(bmp,0,0,c.width,c.height);const d=g.getImageData(0,0,c.width,c.height),r=jsQR(d.data,c.width,c.height,{inversionAttempts:'attemptBoth'});
-    if(r&&r.data)return r.data}
-  return null;
-}
 async function gunzipBytes(u8){
   for(const f of ['gzip','deflate','deflate-raw']){try{const st=new Blob([u8]).stream().pipeThrough(new DecompressionStream(f));return new Uint8Array(await new Response(st).arrayBuffer())}catch(e){}}
   throw new Error('The QR data could not be opened.');
@@ -2425,7 +2561,7 @@ let qrLast=null;
 async function scanAadhaarQR(file){
   const box=$('#qrBox');if(!box||!draft)return;box.innerHTML='<div class="card" style="margin:6px 0">Reading the QR…</div>';
   try{
-    const t=await readQRText(file);
+    const t=typeof file==='string'?file:await readQRText(file);
     if(!t)throw new Error('No QR code found. Take the photo closer, with the whole QR sharp and in good light.');
     if(!/^\d{200,}$/.test(t.trim()))throw new Error(/<\?xml|uid=/i.test(t)?'This is an old Aadhaar QR without a digital signature. It cannot be verified; check the card by eye.':'This QR is not an Aadhaar Secure QR.');
     const o=parseSecureQR(await gunzipBytes(bigDecToBytes(t.trim()))),ok=await verifyQRSig(o);
@@ -2830,7 +2966,7 @@ async function openWebcam(slot){
     if(m.style.display!=='flex'){closeCam();return}
     $('#camBody').innerHTML=`<video id="camV" autoplay playsinline muted style="width:100%;border-radius:8px;background:#000"></video>
      <div class="tools"><button onclick="snapCam()">Capture</button>${slotMulti(slot)?'<small style="color:var(--mut);align-self:center">Capture as many as you need, then close.</small>':''}</div>`;
-    $('#camV').srcObject=camStream;
+    $('#camV').srcObject=camStream;if(slot==='qr'){const cb=$('#camBody .tools');if(cb)cb.insertAdjacentHTML('afterbegin','<small style="color:var(--mut);align-self:center">Reading automatically… or press Capture.</small>');qrLiveStart()}
   }catch(e){
     $('#camBody').innerHTML=`<p style="margin-top:0"><b>The webcam could not be opened.</b> Allow the camera for this page (the camera icon in the address bar), and check that a webcam is connected and not in use by another app.</p>
      <p style="color:var(--mut)">Take the picture with your computer's camera app (Windows: <b>Camera</b>, Mac: <b>Photo Booth</b>), then choose <b>Browse file</b> here, or copy the picture and press <b>Paste</b>. On a phone or tablet, <b>Take photo</b> opens the camera directly.</p>
@@ -2842,7 +2978,7 @@ function snapCam(){
   const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
   const slot=camSlot;c.toBlob(b=>{if(b){gotPhotos(slot,[b]);toast('Photo captured')}if(!slotMulti(slot))closeCam()},'image/jpeg',.9);
 }
-function closeCam(){if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}const m=$('#camModal');m.style.display='none';m.innerHTML=''}
+function closeCam(){qrLive++;if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}const m=$('#camModal');m.style.display='none';m.innerHTML=''}
 function armPaste(slot){pasteSlot=slot;toast('Now press Ctrl+V (Cmd+V on a Mac) to paste the picture')}
 document.addEventListener('paste',e=>{
   if(!pasteSlot)return;
