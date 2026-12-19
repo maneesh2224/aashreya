@@ -73,7 +73,7 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 .clist .cmore{padding:8px 10px;color:var(--mut);font-size:13px;border-bottom:1px solid var(--line)}
 .avatar{height:34px;width:34px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:8px;border:1px solid var(--line)}
 /* printable paper preview: always black on white */
-.docbox{background:#fff;color:#000;padding:14px;border-radius:6px;font:14px/1.5 Georgia,serif;overflow-x:auto}
+.docbox{background:#fff;color:#000;padding:14px;border-radius:6px;font:14px/1.5 "Segoe UI",Roboto,Arial,Helvetica,sans-serif;font-variant-numeric:lining-nums tabular-nums;overflow-x:auto}
 .docbox h2,.docbox h3{text-align:center;margin:2px}.docbox table{border-collapse:collapse}.docbox table td,.docbox table th{border:1px solid #444;padding:4px 6px;background:#fff;color:#000;white-space:normal}
 .docbox img{max-width:100%}
 #printArea{display:none}#hSave{opacity:.85}
@@ -142,7 +142,7 @@ function csv(rows){return '﻿'+rows.map(r=>r.map(v=>{v=String(v==null?'':v);ret
 
 /* ---- printable documents: the viewer cannot print, so we preview here and save a self-contained file that prints itself ---- */
 let curDoc=null;
-const docCss='body{font:14px/1.5 Georgia,serif;color:#000;margin:0;padding:16px}.doc{max-width:720px;margin:auto}h2,h3{text-align:center;margin:2px}table{border-collapse:collapse}table td,table th{border:1px solid #444;padding:4px 6px}img{max-width:100%}@page{size:A4;margin:12mm}';
+const docCss='body{font:14px/1.5 \'Segoe UI\',Roboto,Arial,Helvetica,sans-serif;font-variant-numeric:lining-nums tabular-nums;color:#000;margin:0;padding:16px}.doc{max-width:720px;margin:auto}h2,h3{text-align:center;margin:2px}table{border-collapse:collapse}table td,table th{border:1px solid #444;padding:4px 6px}img{max-width:100%}@page{size:A4;margin:12mm}';
 function showDoc(h,fname,wa){
   curDoc={h,fname,wa};
   openModal(`${wa?`<div class="tools" style="margin-top:0"><button style="background:#25d366;color:#fff" onclick="waOpen()">📲 Send on WhatsApp</button></div><div id="waBox"></div>`:''}<div class="docbox">${h}</div><div class="tools">${wa?`<button style="background:#25d366;color:#fff" onclick="waOpen();$('#waBox').scrollIntoView({block:'nearest'})">📲 WhatsApp</button>`:''}<button onclick="printNow()">Print</button><button class="sec" onclick="saveDoc()">Save as file</button><button class="sec" onclick="closeModal()">Close</button></div>`);
@@ -1137,7 +1137,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='18-12-2026 19:00';
+const APP_BUILD='19-12-2026 15:30';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1973,6 +1973,92 @@ function offerReceipt(l,t){if(!t)return;const c=getCust(l.custId)||{},b=$('#waBa
   b.innerHTML=`<span>✓ ${t.type==='topup'?'Paid out':'Received'} <b>${money(t.amount)}</b> · ${esc(l.no)} · ${esc(c.name||'')}</span><button class="sm" style="background:#25d366;color:#fff" onclick="waBarGo('${esc(l.id)}','${esc(t.id)}')">📲 Send receipt on WhatsApp</button><button class="sm sec" onclick="$('#waBar').style.display='none'" aria-label="Close">✕</button>`;
   b.style.display='flex';clearTimeout(offerReceipt.t);offerReceipt.t=setTimeout(()=>{b.style.display='none'},120000)}
 function waBarGo(lid,tid){$('#waBar').style.display='none';printReceipt(lid,tid);waOpen()}
+/* ============ ID DOCUMENT PHOTO → CUSTOMER DETAILS ============ */
+// When an ID document photo is added, its text is read in the browser (Tesseract OCR, English) and the customer's
+// name, ID type and number, date of birth and address are filled into the EMPTY fields only, marked yellow to check.
+// An Aadhaar Secure QR on the photo is used first: its details come from UIDAI and are exact.
+// Nothing leaves the device: the reading runs in the browser; only the OCR program and its English data are downloaded once.
+const OCR_V='5.1.1';
+let ocrP=null;
+function loadOCR(){return ocrP||(ocrP=(async()=>{
+  if(!window.Tesseract){let ok=false;for(const src of ['https://cdn.jsdelivr.net/npm/tesseract.js@'+OCR_V+'/dist/tesseract.min.js','https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/'+OCR_V+'/tesseract.min.js']){
+    try{await new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>{s.remove();rej(new Error('load'))};document.head.appendChild(s)});if(window.Tesseract){ok=true;break}}catch(e){}}
+    if(!ok)throw new Error('The text reader could not be downloaded. Check the internet connection.')}
+  return Tesseract.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@'+OCR_V+'/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@'+OCR_V,langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int',logger:()=>{}});
+})().catch(e=>{ocrP=null;throw e}))}
+// A photo prepared for reading: grey, contrast stretched, about 2000 px wide.
+async function ocrImage(blob){const bmp=await createImageBitmap(blob),k=Math.min(2.2,2000/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);const x=c.getContext('2d');x.drawImage(bmp,0,0,c.width,c.height);
+  const im=x.getImageData(0,0,c.width,c.height),d=im.data;let lo=255,hi=0;const g=new Uint8ClampedArray(d.length/4);
+  for(let i=0,j=0;i<d.length;i+=4,j++){const v=(d[i]*299+d[i+1]*587+d[i+2]*114)/1000;g[j]=v;if(v<lo)lo=v;if(v>hi)hi=v}
+  const sc=hi-lo>20?255/(hi-lo):1;for(let i=0,j=0;i<d.length;i+=4,j++){const v=Math.max(0,Math.min(255,(g[j]-lo)*sc));d[i]=d[i+1]=d[i+2]=v}
+  x.putImageData(im,0,0);return c}
+const titleCase=s=>String(s||'').toLowerCase().replace(/(^|[\s.'-])([a-z])/g,(m,a,b)=>a+b.toUpperCase()).replace(/\s+/g,' ').trim();
+const isoFrom=(d,m,y)=>{d=+d;m=+m;y=+y;if(y<1900||y>new Date().getFullYear()||m<1||m>12||d<1||d>31)return'';return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')};
+// PAN-shaped token with the usual OCR mix-ups fixed (O/0, I/1, S/5, B/8, Z/2) by position.
+function fixPan(tok){if(tok.length!==10)return'';const L={0:'O',1:'I',5:'S',8:'B',2:'Z',6:'G'},D={O:'0',Q:'0',D:'0',I:'1',L:'1',S:'5',B:'8',Z:'2',G:'6'};
+  const a=tok.split('').map((ch,i)=>i<5||i===9?(L[ch]||ch):(D[ch]||ch)).join('');return /^[A-Z]{5}\d{4}[A-Z]$/.test(a)?a:''}
+const NAME_BAD=/\b(government|india|income|tax|department|govt|permanent|account|number|card|date|birth|signature|father|address|male|female|election|commission|identity|elector|unique|identification|authority|aadhaar|enrolment|dob|year|issue|valid|licence|license|driving|union|republic|passport|vid|help|www|uidai)\b/i;
+const nameLike=s=>{s=String(s||'').replace(/[^A-Za-z .]/g,' ').replace(/\s+/g,' ').trim();return s.length>=3&&s.length<=40&&/[A-Za-z]{2}/.test(s)&&!NAME_BAD.test(s)&&s.split(' ').filter(w=>w.length>1).length>=1?s:''};
+function parseIdText(raw,hint){
+  const T=String(raw||'').replace(/\r/g,''),L=T.split('\n').map(s=>s.trim()).filter(Boolean),U=T.toUpperCase(),o={};
+  // the kind of document
+  let kind=/P<IND/.test(U.replace(/\s/g,''))?'Passport':/INCOME\s*TAX|PERMANENT\s*ACCOUNT/.test(U)?'PAN':/ELECTION\s*COMMISSION|ELECTOR/.test(U)?'Voter ID':/DRIVING|LICEN[CS]E|TRANSPORT/.test(U)?'Driving licence':/AADHAAR|UNIQUE\s*IDENTIFICATION|\b\d{4}\s\d{4}\s\d{4}\b/.test(U)?'Aadhaar':'';
+  const h=String(hint||'').toLowerCase();
+  if(!kind)kind=/pan/.test(h)?'PAN':/aadh?ar/.test(h)?'Aadhaar':/voter|election/.test(h)?'Voter ID':/driv|licen/.test(h)?'Driving licence':/passport/.test(h)?'Passport':'';
+  o.kind=kind;
+  // the number
+  if(kind==='PAN'||!kind){for(const tok of U.match(/[A-Z0-9]{10}/g)||[]){const p=fixPan(tok);if(p){o.idNo=p;o.kind='PAN';break}}}
+  if(!o.idNo&&(kind==='Aadhaar'||!kind)){const m=L.filter(s=>!/VID/i.test(s)).join('\n').match(/\b([2-9]\d{3})\s?(\d{4})\s?(\d{4})\b/);if(m){o.idNo=m[1]+' '+m[2]+' '+m[3];o.kind='Aadhaar'}}
+  if(!o.idNo&&(kind==='Voter ID'||!kind)){const m=U.match(/\b([A-Z]{3}\d{7})\b/);if(m){o.idNo=m[1];o.kind='Voter ID'}}
+  if(!o.idNo&&(kind==='Driving licence'||!kind)){const m=U.replace(/[ -]/g,'').match(/\b([A-Z]{2}\d{2}(?:19|20)\d{2}\d{7})\b/)||U.match(/\b([A-Z]{2}[- ]?\d{2}[- ]?\d{4,11}(?:[- ]?\d{4,7})?)\b/);if(m){o.idNo=m[1].replace(/\s+/g,' ');o.kind='Driving licence'}}
+  // passport: the two machine-readable lines at the bottom
+  const mz=U.replace(/ /g,'').split('\n').filter(s=>/<</.test(s));
+  if(mz.length){const l1=mz.find(s=>/^P<IND/.test(s));if(l1){const [sur,giv]=l1.slice(5).split('<<');o.name=titleCase(((giv||'').replace(/</g,' ')+' '+(sur||'').replace(/</g,' ')));o.kind='Passport'}
+    const l2=mz.find(s=>/^[A-Z0-9<]{9}\dIND\d{6}/.test(s));if(l2){o.idNo=l2.slice(0,9).replace(/</g,'');const y=+l2.slice(13,15),yy=(y>(new Date().getFullYear()%100)?1900:2000)+y;o.dob=isoFrom(l2.slice(17,19),l2.slice(15,17),yy);o.kind='Passport'}}
+  // date of birth
+  if(!o.dob){const m=T.match(/(?:D\s*O\s*B|Date\s*of\s*Birth|Birth|जन्म)[^0-9]{0,25}(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{4})/i)||(o.kind==='PAN'||o.kind==='Aadhaar'?T.match(/\b(\d{2})\s*[\/\-.]\s*(\d{2})\s*[\/\-.]\s*((?:19|20)\d{2})\b/):null);if(m)o.dob=isoFrom(m[1],m[2],m[3])}
+  // name
+  if(!o.name){
+    const lab=L.findIndex(s=>/(^|[^a-z])name\b/i.test(s)&&!/father|husband|mother|guardian/i.test(s));
+    if(lab>=0){const inl=nameLike(L[lab].split(/name\s*[:：.]?/i).slice(1).join(' '));o.name=inl||nameLike(L[lab+1])}
+    if(!o.name&&o.kind==='PAN'){const i=L.findIndex(s=>/INCOME\s*TAX|GOVT|GOVERNMENT/i.test(s));for(let j=i+1;j>0&&j<Math.min(L.length,i+4);j++){const n=nameLike(L[j]);if(n&&n===n.toUpperCase()){o.name=n;break}}}
+    if(!o.name&&o.kind==='Aadhaar'){const i=L.findIndex(s=>/DOB|Date\s*of\s*Birth|Year\s*of\s*Birth|जन्म/i.test(s));for(let j=i-1;j>=0&&j>=i-3;j--){const n=nameLike(L[j]);if(n){o.name=n;break}}}
+    if(o.name)o.name=titleCase(o.name)}
+  // address (Aadhaar back side, licence, voter ID): from "Address" to the 6-digit PIN code
+  const am=T.match(/Address\s*[:：]?\s*([\s\S]{8,260}?\b\d{6}\b)/i);
+  if(am)o.addr=am[1].split('\n').map(s=>s.replace(/[^A-Za-z0-9 ,./:#()-]/g,' ').replace(/^(?:\s*(?:[a-z]{1,3}|[^A-Za-z0-9\s]+)[.,:]?\s+)+(?=[A-Z0-9])/,'').replace(/(?:\s+(?:[a-z]{1,2}|[^A-Za-z0-9\s]+))+\s*$/,'').trim()).filter(s=>s.length>2).join(', ').replace(/\s*,\s*,/g,',').replace(/\s+/g,' ').replace(/,\s*$/,'').trim();
+  return o}
+// Which form the photo was added in: the New Loan customer, or a customer being edited.
+const ID_FORMS={n:{name:'#nName',type:'#nIdType',no:'#nIdNo',dob:'#nDob',addr:'#nAddr',box:'#idPrev'},c:{name:'#cName',type:'#cIdT',no:'#cIdN',dob:'#cDob',addr:'#cAddr',box:'#ciPrev'}};
+function idNote(f,html){const B=$(ID_FORMS[f].box);if(!B)return;let n=$('#idOcr'+f);if(!n){n=document.createElement('div');n.id='idOcr'+f;B.parentNode.insertBefore(n,B)}n.innerHTML=html}
+let idRun=0;
+async function idAutoFill(blob,hint,f){
+  const F=ID_FORMS[f];if(!F||!$(F.name))return;const run=++idRun;
+  if(f==='n'&&draft&&draft.custId){idNote(f,'');return}            // an existing customer is chosen: nothing to fill
+  if(f==='n'&&$('#nCustForm')&&$('#nCustForm').style.display==='none')pickNewCust();
+  idNote(f,'<div class="card" style="margin:6px 0;font-size:13px">🔎 Reading the document to fill the customer details…</div>');
+  let o=null,src='';
+  // 1. Aadhaar Secure QR (exact)
+  try{const q=await readQRText(blob);if(q&&/^\d{200,}$/.test(q.trim())){const d=parseSecureQR(await gunzipBytes(bigDecToBytes(q.trim())));
+    const m=/^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(d.dob||'');o={kind:'Aadhaar',name:titleCase(d.name),dob:m?isoFrom(m[1],m[2],m[3]):'',addr:d.address};src='qr';
+    if(f==='n'&&typeof scanAadhaarQR==='function')scanAadhaarQR(blob)}}catch(e){}
+  // 2. OCR
+  if(!o){try{const w=await loadOCR(),img=await ocrImage(blob),r=await w.recognize(img);if(run!==idRun)return;o=parseIdText(r.data.text,hint);src='ocr'}
+    catch(e){if(run===idRun)idNote(f,`<div class="warn" style="margin:6px 0;font-size:13px">Could not read the document automatically (${esc(e.message||String(e))}). Type the details.</div>`);return}}
+  if(run!==idRun)return;
+  const filled=[],set=(sel,v,lab)=>{const e=$(sel);if(!e||!v)return;if(String(e.value||'').trim())return;e.value=v;e.style.background='#fff3c4';e.addEventListener('input',()=>{e.style.background=''},{once:true});filled.push(lab)};
+  set(F.name,o.name,'name');
+  const noEl=$(F.no);if(o.idNo&&noEl&&!noEl.value.trim()){const t=$(F.type);if(t&&o.kind){if(t.tagName==='SELECT'){if([...t.options].some(x=>x.value===o.kind||x.text===o.kind))t.value=o.kind}else t.value=o.kind}set(F.no,o.idNo,o.kind?o.kind+' number':'ID number')}
+  set(F.dob,o.dob,'date of birth');set(F.addr,o.addr,'address');
+  // the same ID number already belongs to a customer?
+  const key=String(o.idNo||'').replace(/[\s-]/g,'').toUpperCase(),same=key.length>=8?db.customers.filter(c=>String(c.idNo||'').replace(/[\s-]/g,'').toUpperCase()===key&&(f!=='c'||c.id!==ciCust)):[];
+  const found=[o.name&&'Name: <b>'+esc(o.name)+'</b>',o.idNo&&esc(o.kind||'ID')+': <b>'+esc(o.idNo)+'</b>',o.dob&&'Date of birth: <b>'+dmy(o.dob)+'</b>',o.addr&&'Address: '+esc(o.addr)].filter(Boolean);
+  idNote(f,`<div class="${filled.length?'card':'warn'}" style="margin:6px 0;font-size:13px;border-left:4px solid #e0b252">
+   ${found.length?`<b>${src==='qr'?'From the Aadhaar QR':'Read from the photo'}:</b> ${found.join(' · ')}<br>${filled.length?`Filled: ${filled.join(', ')} <span style="background:#fff3c4;padding:0 4px">(yellow)</span>. ${src==='qr'?'':'Reading a photo can make mistakes: <b>check each filled field</b> against the card.'}`:'The fields already had values, so nothing was changed.'}`
+    :'No details could be read from this photo. Take it again flat, close, in good light and without glare, or type the details.'}
+   ${same.length&&f==='n'?`<div style="margin-top:6px;color:var(--red)"><b>This ID number belongs to an existing customer:</b> ${same.map(c=>`${esc(c.name)} (${esc(c.phone||'')}) <button type="button" class="sm" onclick="pickCust('${esc(c.id)}')">Use this customer</button>`).join(' ')}</div>`:''}</div>`);
+}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -2236,7 +2322,7 @@ function newloan(){
    ${assetsNS?`<div id="nIdBox" style="margin-top:8px"><span class="lab">ID documents (photos): Aadhaar, passport, ration card or any other</span>
     <label for="nDocType" style="font-size:12px">Document type (choose or type)</label>${docTypeBox('nDocType',draft.docType)}${photoBtns('na')}
     <div class="tools" style="margin:2px 0 4px"><button type="button" class="sm" onclick="takePhoto('qr')">Scan Aadhaar QR</button><button type="button" class="sec sm" onclick="browsePhoto('qr')">QR from file</button></div><div id="qrBox"></div>
-    <div id="idPrev" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"></div><small style="color:var(--mut)">Choose the document type, then take or browse its photo. Add as many documents as needed. They are saved with the customer in the photos folder and are not printed on the pledge ticket.</small></div>`:''}</div>
+    <div id="idPrev" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"></div><small style="color:var(--mut)">Choose the document type, then take or browse its photo: the customer's name, ID number, date of birth and address are read from it and filled in for you to check. Add as many documents as needed. They are saved with the customer in the photos folder and are not printed on the pledge ticket.</small></div>`:''}</div>
   <div class="card"><h3 style="margin-top:0">2. Gold items (appraisal)</h3>
    <div class="tw"><table><thead><tr><th>Description</th><th>Karat</th><th class="n">Gross wt (g)</th><th class="n">Net wt (g)</th><th class="n">Value</th><th></th></tr></thead><tbody id="itemRows"></tbody></table></div>
    <div class="tools"><button class="sec sm" onclick="addItem()">+ Add item</button></div>
@@ -2771,8 +2857,8 @@ async function gotPhotos(slot,files){if(!need('photo'))return;
   const blobs=[];for(const f of files){try{blobs.push(await (idCopy?compress(f,1600,.82):compress(f)))}catch(e){toast(/\.(heic|heif)$/i.test(f.name||'')||/heic|heif/i.test(f.type||'')?'This is an iPhone HEIC photo, which this browser cannot open. Use "Take photo", or send the photo as JPG (iPhone: Settings › Camera › Formats › Most Compatible).':'Could not read that image: '+(f.name||'file'))}}
   if(!blobs.length)return;
   if(slot==='nc'){if(!draft)return;if(draft.custPhoto)URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};renderPhotos()}
-  else if(slot==='na'){if(!draft)return;const t=docType('nDocType');draft.docType=t;for(const b of blobs)draft.docs.push({type:t,blob:b,url:URL.createObjectURL(b)});renderPhotos();toast(t+' photo added')}
-  else if(slot==='ci'){const t=docType('ciDocType');for(const b of blobs)ciDocs.push({type:t,blob:b,url:URL.createObjectURL(b)});ciRender();toast(t+' photo added. It is saved when you press Save.')}
+  else if(slot==='na'){if(!draft)return;const t=docType('nDocType');draft.docType=t;for(const b of blobs)draft.docs.push({type:t,blob:b,url:URL.createObjectURL(b)});renderPhotos();toast(t+' photo added');idAutoFill(blobs[0],t,'n')}
+  else if(slot==='ci'){const t=docType('ciDocType');for(const b of blobs)ciDocs.push({type:t,blob:b,url:URL.createObjectURL(b)});ciRender();toast(t+' photo added. It is saved when you press Save.');idAutoFill(blobs[0],t,'c')}
   else if(slot==='no'){if(!draft)return;for(const b of blobs){if(draft.orn.length>=6){toast('Maximum 6 ornament photos');break}draft.orn.push({blob:b,url:URL.createObjectURL(b)})}renderPhotos()}
   else if(slot==='ce'){if(cePhoto)URL.revokeObjectURL(cePhoto.url);cePhoto={blob:blobs[0],url:URL.createObjectURL(blobs[0])};const p=$('#cePrev');if(p)p.innerHTML=`<img class="thumb" src="${cePhoto.url}" alt="New customer photo"><small>New photo. It is saved when you press Save.</small>`}
   else if(slot.startsWith('lc:')){const [,cid,lid]=slot.split(':');await setCustPhotoBlob(cid,blobs[0],lid)}
