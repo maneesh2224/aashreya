@@ -1150,7 +1150,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='24-12-2026 03:00';
+const APP_BUILD='24-12-2026 02:45';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1344,14 +1344,14 @@ function upiPlan(p,l){ // what recording this UPI payment does, the same way the
   if(A>d.total+1)return{mode:'over',d,A};
   if(A>=d.total-0.004)return{mode:'close',d,A,i:r2(A-d.prin)};                        // pays everything: close the loan
   if(A>=d.charges-0.004)return{mode:'renew',d,A,i:d.charges,pr:r2(A-d.charges),np:r2(d.prin-(A-d.charges))};   // interest (+ part principal): close and start a new loan
-  return{mode:'short',d,A,un:r2(d.charges-A),np:r2(d.prin+d.charges-A)};               // less than the interest due: unpaid interest goes into the new loan
+  return{mode:'short',d,A};                                                             // less than the interest due
 }
 function upiRecord(i){
   if(!need('up_appr'))return;const p=portalPays[i],l=p&&upiLoanOf(p);if(!l){toast('This loan is not in the office data');return}
   if(!live(l)){toast(`Loan ${l.no} is already closed. Reject this report, or record it by hand.`);return}
   const P=upiPlan(p,l);
   if(P.mode==='over'){toast(`${money(P.A)} is more than everything due on ${l.no} (${money(P.d.total)}). Check it, and reject it or record it by hand.`);return}
-  if(!need(P.mode==='close'?'l_close':'l_renew'))return;
+  if(!need(P.mode==='close'?'l_close':P.mode==='renew'?'l_renew':'l_pay'))return;
   upiPending={id:p.id,loanId:l.id,n:l.txns.length,utr:p.utr,amount:P.A};
   viewLoan(l.id);
   setTimeout(()=>{
@@ -1361,8 +1361,8 @@ function upiRecord(i){
       msg=`${head}<br>This pays everything due on ${esc(l.no)}: interest ${money(P.d.charges)}${P.i>P.d.charges+0.004?` (plus ${money(P.i-P.d.charges)} extra)`:''} and principal ${money(P.d.prin)}. The loan closes and the gold is released.<div class="tools"><button class="grn" onclick="doClose('${I}')">Close loan with this UPI payment</button></div>`}
     else if(P.mode==='renew'){set('#pInt',P.i.toFixed(2));set('#pPrin',P.pr>0?P.pr.toFixed(2):'');set('#pAmt','');
       msg=`${head}<br>As in your ledger: interest ${money(P.i)}${P.pr>0?` and principal ${money(P.pr)}`:''} are collected, ${esc(l.no)} is closed, and a new loan of ${money(P.np)} starts today with the same gold and packet.<div class="tools"><button onclick="doRenew('${I}')">Renew with this UPI payment</button></div>`}
-    else{set('#pAmt','');set('#pInt','');set('#pPrin','');
-      msg=`${head}<br>This is less than the interest due (${money(P.d.charges)}). As in your ledger: the ${money(P.A)} is taken as interest, the unpaid interest ${money(P.un)} is added to the principal, ${esc(l.no)} is closed, and a new loan of ${money(P.np)} (${money(P.d.prin)} + ${money(P.un)}) starts today with the same gold and packet.<div class="tools"><button onclick="upiRenewCap('${I}')">Renew with this UPI payment</button></div>`}
+    else{set('#pAmt',P.A.toFixed(2));set('#pInt','');set('#pPrin','');
+      msg=`${head}<br>This is less than the interest due (${money(P.d.charges)}), so the loan cannot be renewed with it. To take it as part of the interest, press <b>Receive payment</b>; otherwise reject it.`}
     if(typeof payTotal==='function')payTotal();
     const e=$('#aErr');if(e){e.style.color='var(--ink)';e.innerHTML=`<div class="warn" style="margin-top:8px">${msg}</div>`;e.scrollIntoView&&e.scrollIntoView({block:'center'})}
   },60);
@@ -1375,7 +1375,7 @@ async function upiAfter(id,n){
     portalPays=portalPays.filter(p=>p.id!==u.id);toast('UPI payment recorded and marked as added for the customer');
   }catch(e){toast('Payment recorded, but the customer app was not updated: '+e.message)}
 }
-{const wrap=f=>async function(id){const n=(getLoan(id)||{txns:[]}).txns.length;await f(id);await upiAfter(id,n)};doPay=wrap(doPay);doClose=wrap(doClose);doRenew=wrap(doRenew);upiRenewCap=wrap(upiRenewCap)}
+{const wrap=f=>async function(id){const n=(getLoan(id)||{txns:[]}).txns.length;await f(id);await upiAfter(id,n)};doPay=wrap(doPay);doClose=wrap(doClose);doRenew=wrap(doRenew)}
 function upiReject(i){
   if(!need('up_appr'))return;const p=portalPays[i];if(!p)return;
   openModal(`<h2>Reject this UPI payment?</h2><p style="margin-top:0">${esc(p.name||'')} · loan ${esc(p.loan)} · ${money(p.amount)} · UTR <b>${esc(p.utr)}</b></p>
@@ -3129,33 +3129,6 @@ async function doRenew(id){if(!need('l_renew'))return;
     cycStart:date,segs:[{s:date,p:np}],cycPaid:0,schemeId:l.schemeId||'',items,netWt:l.netWt,value,ltv:l.ltv||s.ltv,gold24:s.gold24,status:'active',renewals:0,txns:[],photos:[...(l.photos||[])],
     packet:Object.assign({},l.packet||{},{loc}),moves:[{d:date,from:'Renewed from '+l.no,to:loc,note:'Loan renewed',by:curUser?curUser.username:''}],rp:'',renewedFrom:l.id,createdBy:curUser?curUser.username:''};
   addTxn(nl,{date,type:'issue',amount:np,int:0,pen:0,prin:0,acc,note:'Renewal of '+l.no,rnf:l.id});
-  s.nextNo=n+1;addDoc('loans',nl);save();
-  toast(`${l.no} closed · new loan ${no} opened`);closeModal();refresh();printTicket(nid);
-}
-async function upiRenewCap(id){if(!need('l_renew'))return;
-  // UPI payment below the interest due (ledger way): the payment is taken as interest, the interest still unpaid is added to
-  // the principal, the loan is closed and a new loan starts for principal + unpaid interest. In the accounts the whole interest
-  // is income; the unpaid part is lent again as new principal (no cash), so cash in = the UPI amount.
-  // Renewal = the old loan is closed (interest collected) and a new loan with a new number is opened for the
-  // remaining principal, with the same gold, packet, photos, rates and tenure. No cash moves for the principal carried over.
-  const l=getLoan(id),date=await txnDate(l);if(!date)return;
-  const E=t=>{$('#aErr').textContent=t};
-  if(l.rp)return E('This gold is repledged. Release it on the Repledge page before renewing.');
-  const d=dues(l,date),acc=accOf(),u0=upiPending,A=u0&&u0.loanId===id?r2(u0.amount):0;
-  if(!(A>0))return E('Open this from the UPI payment on the Dashboard.');if(A>=d.charges-0.004)return E('This payment covers the interest. Use Renew instead.');
-  const un=r2(d.charges-A),m={i:d.charges,p:0,short:0,extra:0,disc:false},pc=0;
-  await syncNow();
-  const s=db.settings,n=nextLoanNo(),no=s.prefix+String(n).padStart(5,'0'),np=r2(d.prin+un);
-  if(!await ask(`Renew ${l.no} with this UPI payment:\n\n• ${money(A)} received into ${accName(acc)} is taken as interest.\n• Interest still unpaid, ${money(un)}, is added to the principal (${money(d.prin)} + ${money(un)}).\n• ${l.no} is closed.\n• New loan ${no} of ${money(np)} starts ${dmy(date)} for ${l.tenure} months, with the same gold, packet, photos and interest rates.`,'Renew loan'))return;
-  const loc=(l.packet&&l.packet.loc)||'Main Safe',nid=uid();
-  const a=settleSplit(l,date,m.i,d.prin,m.disc);
-  const tx=splitTxn('close',date,a,acc,'Renewed into '+no+', unpaid interest '+money(un)+' added to the new loan');tx.cap=un;tx.amount=r2(tx.amount-np);tx.rnp=np;tx.renewTo=nid;
-  l.status='closed';l.closedDate=date;l.renewedTo=nid;addTxn(l,tx);pushMove(l,date,'Renewed into '+no,'Loan renewed');
-  const rates=l.rates||[l.rate,l.rate,l.rate,l.rate],items=(l.items||[]).map(it=>Object.assign({},it,{value:r2(itemValue(it))})),value=r2(items.reduce((x,it)=>x+it.value,0));
-  const nl={id:nid,no,custId:l.custId,date,tenure:l.tenure,rate:rates[0],rates,penalty:l.penalty||0,principal0:np,principal:np,intDue:0,penDue:0,lastCalc:date,maturity:addMonths(date,l.tenure),
-    cycStart:date,segs:[{s:date,p:np}],cycPaid:0,schemeId:l.schemeId||'',items,netWt:l.netWt,value,ltv:l.ltv||s.ltv,gold24:s.gold24,status:'active',renewals:0,txns:[],photos:[...(l.photos||[])],
-    packet:Object.assign({},l.packet||{},{loc}),moves:[{d:date,from:'Renewed from '+l.no,to:loc,note:'Loan renewed',by:curUser?curUser.username:''}],rp:'',renewedFrom:l.id,createdBy:curUser?curUser.username:''};
-  addTxn(nl,{date,type:'issue',amount:np,int:0,pen:0,prin:0,acc,note:'Renewal of '+l.no+' (includes '+money(un)+' unpaid interest)',rnf:l.id,cap:un});
   s.nextNo=n+1;addDoc('loans',nl);save();
   toast(`${l.no} closed · new loan ${no} opened`);closeModal();refresh();printTicket(nid);
 }
