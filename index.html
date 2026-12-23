@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Gold Loan Manager</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#7d5506" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#3a2a06" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Gold Loans">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
 /* Layout: sticky bottom tab bar on phones, top tab bar on desktop; one column of cards. Gold accent on warm neutrals. */
 :root{--gold:#a8740a;--gold-d:#7d5506;--gold-l:#fbf3df;--ink:#1f2328;--mut:#6b7280;--line:#e5e7eb;--bg:#f6f5f1;--card:#fff;
@@ -26,6 +35,10 @@ nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px
 nav a{flex:1 0 auto;padding:12px 14px;text-align:center;color:var(--mut);text-decoration:none;font-size:13px;white-space:nowrap;cursor:pointer}
 nav a.on{color:var(--gold-d);font-weight:700;box-shadow:inset 0 3px 0 var(--gold)}
 @media(min-width:900px){nav{position:static;border-top:0;border-bottom:1px solid var(--line);padding:0}body{padding-bottom:0}}
+/* phones: 16px fields so iPhones do not zoom in while typing a loan; the install bar sits just above the tab bar */
+@media(max-width:899px){input,select,textarea{font-size:16px}}
+#instBar{position:fixed;left:10px;right:10px;bottom:calc(58px + env(safe-area-inset-bottom,0px));z-index:30;max-width:720px;margin:0 auto;box-shadow:0 4px 18px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:0}
+@media(min-width:900px){#instBar{bottom:12px}}
 main{max-width:1100px;margin:0 auto;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 h2{margin:4px 0 12px;font-size:20px}h3{margin:18px 0 8px;font-size:16px}
 a{color:var(--gold-d)}
@@ -332,7 +345,7 @@ async function changeFolder(){if(!need('admin'))return;
     await openFolder(h);toast('Now saving to '+h.name);
   }catch(e){toast('Copy failed: '+((e&&e.message)||e))}
 }
-async function saveBackupNow(){if(!need('export'))return;
+async function saveBackupNow(){if(!need('x_backup'))return;
   if(!dirH)return;await writeData();
   const bh=await dirH.getDirectoryHandle('backups',{create:true}),name='gold-loan-data-'+today()+'-'+new Date().toTimeString().slice(0,5).replace(':','')+'.json';
   await writeFile(bh,name,await (await dataH.getFile()).text());db.settings.lastBackup=today();save();toast('Backup saved in the "backups" folder');
@@ -389,7 +402,7 @@ function logout(msg){closeModal();try{closeCam()}catch(e){}setSession(null);rout
 ['pointerdown','keydown','wheel'].forEach(ev=>document.addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
 function idleCheck(){const m=+db.settings.autoLogout||0;if(curUser&&m>0&&Date.now()-lastAct>m*60000&&!saving)logout('Logged out after '+m+' minutes without use.')}
 setInterval(idleCheck,30000);
-const navOK=k=>k==='setup'?can('admin'):k==='newloan'?can('loan'):k==='overdue'?can('v_overdue'):k==='stock'?can('v_stock'):k==='repledge'?can('v_repledge'):k==='reports'?can('v_reports'):k==='hr'?(can('hr')||can('payroll')):k==='accounts'?(can('v_accounts')||can('accounts')||can('ledger')||can('recon')):true;
+const navOK=k=>k==='setup'?can('admin'):k==='newloan'?can('l_new'):k==='overdue'?can('v_overdue'):k==='stock'?can('v_stock'):k==='repledge'?can('v_repledge'):k==='reports'?REPORTS.some(r=>can('r_'+r[0])):k==='hr'?canAny('hr_emp','hr_att','hr_pay','hr_adv'):k==='accounts'?canAny(...AC_VIEW,...AC_EDIT,'ledger','recon'):true;
 function loginHTML(){
   const logo=blob(db.settings.logo)||DEFAULT_LOGO,box=`style="max-width:420px;margin:24px auto"`;
   const head=`<img src="${logo}" alt="" style="width:84px;height:84px;object-fit:contain;display:block;margin:0 auto 8px"><h2 style="text-align:center;margin-bottom:4px">${esc(db.settings.company||'Gold Loan Manager')}</h2>`;
@@ -787,10 +800,10 @@ function folderCard(){
 function localBanner(){
   if(!curUser)return'';
   const open=db.alerts.filter(a=>!a.done).sort((a,b)=>String(b.d).localeCompare(String(a.d)));if(!open.length)return'';
-  return open.slice(0,5).map(a=>`<div class="warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Saved on two computers at the same moment</b> · ${esc(dmy(String(a.d).slice(0,10)))}<br>${esc(a.text)}</span>${can('loan')?`<button class="sm sec" onclick="doneAlert('${esc(a.id)}')">Done</button>`:''}</div>`).join('')
+  return open.slice(0,5).map(a=>`<div class="warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Saved on two computers at the same moment</b> · ${esc(dmy(String(a.d).slice(0,10)))}<br>${esc(a.text)}</span>${canAny(...PERM_SPLIT.loan)?`<button class="sm sec" onclick="doneAlert('${esc(a.id)}')">Done</button>`:''}</div>`).join('')
    +(open.length>5?`<div class="warn">${open.length-5} more notices like this.</div>`:'');
 }
-function doneAlert(id){if(!need('loan'))return;const a=maps.alerts.get(id);if(!a)return;a.done=true;a.doneBy=curUser.username;a.doneOn=new Date().toISOString();save();refresh()}
+function doneAlert(id){if(!canAny(...PERM_SPLIT.loan)){need('l_pay');return}const a=maps.alerts.get(id);if(!a)return;a.done=true;a.doneBy=curUser.username;a.doneOn=new Date().toISOString();save();refresh()}
 function chooseHTML(logo){
   const n=esc(SHARED.name);
   return`<div class="card" style="max-width:700px;margin:20px auto">${logo}<h2 style="text-align:center">Connect to the ${n} data folder</h2>
@@ -1020,7 +1033,7 @@ function resplitLoan(l){
 }
 function firstLater(l){const d=l.txns.filter(t=>t.type!=='issue'&&t.type!=='fee').map(t=>t.date).sort()[0];return d||''}
 function loanLocked(l){return l.txns.some(t=>t.type!=='issue'&&t.type!=='fee')}
-function editLoan(id){if(!need('editloan'))return;
+function editLoan(id){if(!need('l_edit'))return;
   const l=getLoan(id);if(!l)return;const lock=loanLocked(l),fee=l.txns.find(t=>t.type==='fee'),r=l.rates||[l.rate,l.rate,l.rate,l.rate];
   elId=l.id;elItems=l.items.map(i=>({desc:i.desc,karat:i.karat,gross:i.gross,net:i.net}));
   const custs=db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}" ${c.id===l.custId?'selected':''}>${esc(c.name)} — ${esc(c.phone||'')}</option>`).join('');
@@ -1061,7 +1074,7 @@ function elCalc(){
   let v=0;elItems.forEach((it,i)=>{const x=elValue(l,it);v+=x;const e=$('#elv'+i);if(e)e.textContent=fmt(x)});
   $('#elVal').textContent=money(v);$('#elMax').textContent=money(v*(l.ltv||db.settings.ltv)/100);
 }
-async function saveLoanEdit(id){if(!need('editloan'))return;
+async function saveLoanEdit(id){if(!need('l_edit'))return;
   const l=getLoan(id);if(!l)return;const E=m=>{const e=$('#elErr');e.textContent=m;toast(m);try{e.scrollIntoView({block:'center',behavior:'smooth'})}catch(x){}return false};
   if(boot!=='ready'){return E('Still connecting. Wait a moment and try again.')}
   const lock=loanLocked(l),s=db.settings,ch=[];
@@ -1137,7 +1150,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='19-12-2026 16:24';
+const APP_BUILD='23-12-2026 22:30';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1153,6 +1166,53 @@ if(WEB){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&typeof fetchGoldRate==='function')fetchGoldRate()});
+/* ============ INSTALL ON A PHONE (home-screen app) ============ */
+// Opened from the website, the app can be installed on a phone (or PC) and then opens full screen from its own icon.
+// Underneath it is the same website: it signs in to Microsoft and works on the same OneDrive folder, so every
+// installed phone and every PC shares the same loans, customers and photos. sw.js only makes it installable and
+// lets the screen open without internet; it never stores or sends loan data.
+const SITE_URL=location.protocol==='https:'?location.origin+location.pathname.replace(/[^/]*$/,''):'https://maneesh2224.github.io/aashreya/';
+const isStandalone=()=>{try{return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}catch(e){return false}};
+const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const isPhone=()=>{try{return matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<900}catch(e){return false}};
+let installEvt=null,appInstalled=false;
+if(location.protocol==='https:'&&'serviceWorker' in navigator)window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{})});
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;showInstallBar();refreshInstallCard()});
+window.addEventListener('appinstalled',()=>{installEvt=null;appInstalled=true;hideInstallBar();toast('Installed. Open Gold Loans from your home screen.');refreshInstallCard()});
+function installState(){if(isStandalone()||appInstalled)return'installed';if(location.protocol!=='https:')return'file';if(installEvt)return'prompt';if(isIOS())return'ios';return'manual'}
+async function installApp(){
+  if(!installEvt){openModal(`<h3 style="margin-top:0">Install on this phone</h3>${installSteps()}`);return}
+  const e=installEvt;installEvt=null;hideInstallBar();
+  try{await e.prompt();const c=await e.userChoice;if(!c||c.outcome!=='accepted')lsSet('glm_inst_no',String(Date.now()))}catch(x){}
+  refreshInstallCard();
+}
+function installSteps(){
+  const st=installState();
+  if(st==='installed')return`<p style="margin:0">This device is already using the installed app.</p>`;
+  if(st==='file')return`<p style="margin:0;color:var(--mut)">This copy is opened as a file. To install it, open <a href="${esc(SITE_URL)}" target="_blank" rel="noopener">${esc(SITE_URL)}</a> in Chrome or Edge.</p>`;
+  if(st==='ios')return`<ol style="margin:0;padding-left:20px;line-height:1.6"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`;
+  return`<ol style="margin:0;padding-left:20px;line-height:1.6"><li>Open this page in <b>Chrome</b>.</li><li>Tap the <b>⋮</b> menu at the top right.</li><li>Tap <b>Install app</b> (or <b>Add to Home screen</b>), then <b>Install</b>.</li></ol>`;
+}
+function showInstallBar(){
+  const st=installState();if(st==='installed'||st==='file'||!isPhone())return;if(st!=='prompt'&&st!=='ios')return;
+  const no=+lsGet('glm_inst_no')||0;if(Date.now()-no<14*864e5)return;
+  let b=$('#instBar');if(!b){b=document.createElement('div');b.id='instBar';b.className='warn';document.body.appendChild(b)}
+  b.innerHTML=`<span><b>Install Gold Loans on this phone</b> to open it from the home screen like an app.</span><span style="display:flex;gap:6px"><button class="sm" onclick="installApp()">Install</button><button class="sec sm" onclick="lsSet('glm_inst_no',String(Date.now()));hideInstallBar()">Not now</button></span>`;
+}
+function hideInstallBar(){const b=$('#instBar');if(b)b.remove()}
+function installCardInner(){
+  const st=installState(),share=!!navigator.share;
+  return`<h3 style="margin-top:0">Install on phones</h3>
+  <p style="color:var(--mut);margin-top:0">Each phone opens the app from the website below and installs it once. Installed phones work on the same OneDrive folder as the PCs, so loan entry and reports show the same data everywhere.</p>
+  <p style="margin:0 0 8px">Website: <b style="word-break:break-all">${esc(SITE_URL)}</b></p>
+  <div class="tools"><button class="sec sm" onclick="copyText('${esc(SITE_URL)}')">Copy link</button>${share?`<button class="sec sm" onclick="navigator.share({title:'Gold Loan Manager',url:'${esc(SITE_URL)}'}).catch(()=>{})">Share link</button>`:''}${st==='prompt'?`<button class="sm" onclick="installApp()">Install on this device</button>`:''}</div>
+  <b>On each staff phone</b>
+  <ol style="margin:6px 0 0;padding-left:20px;line-height:1.55;color:var(--mut)"><li>Open the link: <b>Chrome</b> on Android, <b>Safari</b> on iPhone.</li><li>Install it: Android shows <b>Install</b> (or ⋮ › <b>Install app</b>); on iPhone tap <b>Share</b> › <b>Add to Home Screen</b>.</li><li>Open <b>Gold Loans</b> from the home screen and press <b>Sign in with Microsoft</b>, using an account the ${esc(SHARED.name)} folder is shared with (<b>Can edit</b>).</li><li>Log in with that person's own login ID and password for this app. What each login can see and do is set under Users, as on the PC.</li></ol>
+  ${st==='installed'?`<p style="margin:8px 0 0;color:var(--grn)">This device is using the installed app.</p>`:''}`;
+}
+function refreshInstallCard(){const c=$('#installCard');if(c)c.innerHTML=installCardInner()}
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('Link copied')}catch(e){toast(t)}}
+if(isIOS()&&location.protocol==='https:')setTimeout(showInstallBar,4000);
 if(0){
 }
 /* ============ PARTIES (ACCOUNTS PAYABLE) ============ */
@@ -1191,7 +1251,7 @@ function partiesHTML(){
   ${L.length?`<tfoot><tr><td><b>Total</b></td><td class="n">${fmt(tot.open)}</td><td class="n">${fmt(tot.bills)}</td><td class="n">${fmt(tot.paid)}</td><td class="n"><b>${fmt(tot.bal)}</b></td><td></td></tr></tfoot>`:''}</table></div>
   ${!q&&L.length?(Math.abs(tot.bal-apBal)>0.5?`<div class="warn">The parties' total (${money(tot.bal)}) differs from the Accounts Payable account (${money(apBal)}). Some journal lines on Accounts Payable have no party. Open them in Vouchers and choose the party.</div>`:`<small style="color:var(--mut)">The total agrees with Accounts Payable in the chart of accounts (${money(apBal)}).</small>`):''}`;
 }
-function editParty(id){if(!need('accounts'))return;
+function editParty(id){if(!need('ac_party'))return;
   const p=id?maps.parties.get(id):{name:'',phone:'',addr:'',gstin:'',open:0,note:'',active:true};if(!p)return;
   openModal(`<h2>${id?'Edit':'Add'} party</h2><div class="row">
   <div><label for="ptName">Party name *</label><input id="ptName" value="${esc(p.name)}"></div><div><label for="ptPhone">Phone</label><input id="ptPhone" value="${esc(p.phone||'')}"></div>
@@ -1203,7 +1263,7 @@ function editParty(id){if(!need('accounts'))return;
   <small style="color:var(--mut)">Opening balance: what you already owed this party before you started using this software (enter a minus amount if they owe you an advance).</small>
   <div id="ptErr" class="err"></div><div class="tools"><button onclick="saveParty('${id?esc(id):''}')">Save</button>${id&&!partyLines(id).length?`<button class="red" onclick="delParty('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-async function saveParty(id){if(!need('accounts'))return;
+async function saveParty(id){if(!need('ac_party'))return;
   const e=m=>{$('#ptErr').textContent=m};if(boot!=='ready')return e('Still connecting. Try again in a moment.');
   const name=$('#ptName').value.trim();if(!name)return e('Enter the party name.');
   if(db.parties.some(p=>p.id!==id&&String(p.name).trim().toLowerCase()===name.toLowerCase()))return e('A party named "'+name+'" already exists.');
@@ -1213,7 +1273,7 @@ async function saveParty(id){if(!need('accounts'))return;
   if(id){const p=maps.parties.get(id);if(!p)return e('Party not found.');Object.assign(p,o)}else addDoc('parties',Object.assign({id:uid(),created:today(),by:curUser?curUser.username:''},o));
   syncAPOpen();save();closeModal();toast('Party saved');refresh();
 }
-async function delParty(id){if(!need('accounts'))return;if(partyLines(id).length)return;
+async function delParty(id){if(!need('ac_party'))return;if(partyLines(id).length)return;
   if(!await ask('Delete this party? It has no bills or payments.','Delete'))return;
   maps.parties.delete(id);db.parties=[...maps.parties.values()];syncAPOpen();save();closeModal();refresh();
 }
@@ -1231,7 +1291,7 @@ function quickParty(){ // add a party without leaving the voucher
   box.insertAdjacentHTML('beforeend',`<div id="qpBox" class="row" style="margin-top:6px"><div><input id="qpName" placeholder="New party name"></div><div><button class="sm" onclick="saveQuickParty()">Add</button></div></div>`);
   $('#qpName').focus();
 }
-function saveQuickParty(){if(!need('accounts'))return;
+function saveQuickParty(){if(!need('ac_party'))return;
   const name=($('#qpName').value||'').trim();if(!name){toast('Enter the party name');return}
   let p=db.parties.find(x=>String(x.name).trim().toLowerCase()===name.toLowerCase());
   if(!p){seedChart();ensureAP();p={id:uid(),name,phone:'',addr:'',gstin:'',open:0,note:'',active:true,created:today(),by:curUser?curUser.username:''};addDoc('parties',p);save()}
@@ -1270,7 +1330,7 @@ function prepaidHTML(){
   ${L.length?`<tfoot><tr><td colspan="2"><b>Total</b></td><td class="n">${fmt(tA)}</td><td></td><td class="n">${fmt(tD)}</td><td class="n"><b>${fmt(tL)}</b></td><td colspan="2"></td></tr></tfoot>`:''}</table></div>
   ${L.length?(Math.abs(bal-tL)>0.5?`<div class="warn">Prepaid Expenses in the chart (${money(bal)}) differs from this list (${money(tL)}) because of vouchers posted to that account by hand.</div>`:`<small style="color:var(--mut)">Agrees with Prepaid Expenses in the chart of accounts (${money(bal)}).</small>`):''}`;
 }
-function editPrepaid(id){if(!need('accounts'))return;
+function editPrepaid(id){if(!need('ac_prepaid'))return;
   const q=id?maps.prepaids.get(id):{name:'',exp:SA('rent'),amount:'',paid:today(),start:today(),months:12,src:state.acc||SA('cash'),p:'',note:''};if(!q)return;
   const srcOpts=cbOptions(q.src)+`<option value="${AP}" ${q.src===AP?'selected':''}>On credit — Accounts Payable (party)</option>`;
   openModal(`<h2>${id?'Edit':'Add'} prepaid expense</h2><div class="row">
@@ -1289,7 +1349,7 @@ function editPrepaid(id){if(!need('accounts'))return;
   ppCalc();
 }
 function ppCalc(){const a=parseFloat(($('#ppAmt')||{}).value)||0,n=Math.max(1,parseInt(($('#ppMon')||{}).value)||1),e=$('#ppEach');if(e)e.textContent=money(Math.floor(a/n*100)/100)}
-async function savePrepaid(id){if(!need('accounts'))return;
+async function savePrepaid(id){if(!need('ac_prepaid'))return;
   const e=m=>{$('#ppErr').textContent=m};if(boot!=='ready')return e('Still connecting. Try again in a moment.');
   const o={name:$('#ppName').value.trim(),exp:$('#ppExp').value,amount:r2(parseFloat($('#ppAmt').value)||0),paid:$('#ppPaid').value,src:$('#ppSrc').value,p:'',start:$('#ppStart').value,months:parseInt($('#ppMon').value)||0,note:$('#ppNote').value.trim(),att:attTake()};
   if(!o.name)return e('Enter a description.');if(!o.exp)return e('Choose the expense account.');if(!(o.amount>0))return e('Enter the amount paid.');
@@ -1300,7 +1360,7 @@ async function savePrepaid(id){if(!need('accounts'))return;
   if(id){const q=maps.prepaids.get(id);if(!q)return e('Not found.');Object.assign(q,o,{editedBy:curUser?curUser.username:''})}else addDoc('prepaids',Object.assign({id:uid(),by:curUser?curUser.username:''},o));
   if(o.src!==AP)state.acc=o.src;save();closeModal();toast('Prepaid expense saved');refresh();
 }
-async function delPrepaid(id){if(!need('accounts'))return;{const q=maps.prepaids.get(id);if(q&&!await lockGuard([q.paid,q.start].sort()[0],'delete prepaid expense'))return}if(!await ask('Delete this prepaid expense and all of its monthly entries?','Delete'))return;maps.prepaids.delete(id);db.prepaids=[...maps.prepaids.values()];save();closeModal();refresh()}
+async function delPrepaid(id){if(!need('ac_prepaid'))return;{const q=maps.prepaids.get(id);if(q&&!await lockGuard([q.paid,q.start].sort()[0],'delete prepaid expense'))return}if(!await ask('Delete this prepaid expense and all of its monthly entries?','Delete'))return;maps.prepaids.delete(id);db.prepaids=[...maps.prepaids.values()];save();closeModal();refresh()}
 function ppView(id){const q=maps.prepaids.get(id);if(!q)return;const td=today();
   showDoc(`${head()}<h3>PREPAID EXPENSE SCHEDULE</h3><p><b>${esc(q.name)}</b><br>Paid ${money(q.amount)} on ${dmy(q.paid)} from ${esc(q.src===AP?'Accounts Payable — '+partyName(q.p):accName(q.src))} · charged to ${esc(accName(q.exp))}</p>
   <table style="width:100%;border-collapse:collapse"><tr><th>Month</th><th>Date</th><th>Charged to expense</th><th>Still prepaid after</th><th>Status</th></tr>${(()=>{let left=+q.amount||0;return ppSchedule(q).map((x,k)=>{left=r2(left-x.amt);return`<tr><td>${k+1}</td><td>${dmy(x.date)}</td><td style="text-align:right">${fmt(x.amt)}</td><td style="text-align:right">${fmt(left)}</td><td>${x.date<=td?'Posted':'Due'}</td></tr>`}).join('')})()}</table>`,'prepaid-'+String(q.name).replace(/[^A-Za-z0-9]+/g,'-')+'.html');
@@ -1308,24 +1368,50 @@ function ppView(id){const q=maps.prepaids.get(id);if(!q)return;const td=today();
 /* ============ ACCESS CONTROL: what each login may see and do ============ */
 // Administrators can do everything. For every other login the administrator ticks what it may do; the role only
 // gives the starting set of ticks.
+const REPORTS=[
+ ['portfolio','Loan portfolio summary','mgmt','period'],['income','Interest income','mgmt','period'],['aging','Overdue & maturity (aging)','mgmt','asof'],
+ ['gold','Gold inventory & security','mgmt','none'],['custperf','Customer performance','mgmt','period'],['ltv','Loan to value (LTV)','mgmt','none'],['funding','Repledging / funding','mgmt','asof'],
+ ['tb','Trial balance','fin','asof'],['pl','Profit & loss','fin','period'],['bs','Balance sheet','fin','asof'],['cashflow','Cash flow statement','fin','period'],['ledger','Ledger account','fin','period'],['cashbook','Cash / bank book','fin','period'],['daybook','Day book','fin','period']];
+// Each tick covers one kind of work. Logins saved before the ticks were split keep exactly what they had: an old
+// grouped tick (for example "accounts") stands for all the ticks it was split into. When an administrator saves the
+// login again, the old grouped tick is also stored if all of its parts are ticked, so a PC still running an older
+// copy of the app gives the same access (and gives none of that group when only some of its parts are ticked).
 const PERMS=[
- ['Daily work',[['loan','Issue new loans, take payments, renew, top-up and close loans'],['customer','Add and edit customers'],['photo','Add and replace photos'],['stock','Stock book: move packets, physical verification']]],
- ['Corrections',[['editloan','Edit issued loans, change or undo loan entries'],['auction','Mark for auction and record auction sales']]],
- ['Pages they can open',[['v_overdue','Overdue & Auction page'],['v_stock','Stock Book page'],['v_repledge','Repledge page'],['v_reports','Reports (all reports, including profit and balance sheet)'],['v_accounts','Accounts: chart of accounts, vouchers, parties, prepaid (view)']]],
- ['Accounts',[['ledger','Cash and bank ledger statements'],['accounts','Enter and edit vouchers, accounts, parties and prepaid expenses'],['recon','Bank reconciliation'],['repledge','Repledge: new repledges, repayments, release']]],
- ['Staff / HR',[['hr','Employee records, attendance and leave'],['payroll','Payroll and salary advances (shows salaries)']]],
- ['Other',[['export','Export to Excel and download backups']]]];
-const PRESET={staff:['loan','customer','photo','stock','v_overdue','v_stock','v_repledge','v_reports','ledger','export'],viewer:['v_overdue','v_stock','v_repledge','v_reports','v_accounts','ledger','export']};
-function userPerms(u){return u&&Array.isArray(u.perms)?u.perms:(PRESET[u&&u.role]||[])}
+ ['Loans',[['l_new','Issue new loans'],['l_pay','Receive loan payments (interest and principal)'],['l_renew','Renew loans'],['l_topup','Give top-ups on loans'],['l_close','Close loans and release gold'],['customer','Add and edit customers'],['photo','Add and replace photos']]],
+ ['Loan corrections and auction',[['l_edit','Edit details of issued loans'],['l_txn','Change or undo loan entries (payments, renewals, top-ups)'],['au_mark','Mark loans for auction'],['au_sale','Record auction sales']]],
+ ['Stock book',[['v_stock','Open the Stock Book page'],['st_move','Edit packets and move them between safe and lockers'],['st_verify','Physical verification of packets']]],
+ ['Other pages',[['v_overdue','Open the Overdue & Auction page'],['v_repledge','Open the Repledge page']]],
+ ['Reports they can open',REPORTS.map(r=>['r_'+r[0],r[1]+(r[2]==='fin'?' (financial)':'')])],
+ ['Accounts: view',[['va_chart','Chart of accounts'],['va_vch','Vouchers'],['va_party','Parties (payable)'],['va_prepaid','Prepaid expenses'],['va_fa','Fixed assets'],['ledger','Cash and bank statements']]],
+ ['Accounts: enter and edit',[['ac_vch','Enter, edit and delete vouchers'],['ac_chart','Add and edit ledger and bank accounts'],['ac_party','Add and edit parties'],['ac_prepaid','Add and edit prepaid expenses'],['ac_fa','Add, edit and dispose of fixed assets'],['recon','Bank reconciliation']]],
+ ['Repledge',[['rp_new','New repledges'],['rp_pay','Pay interest, repay principal, receive more funds'],['rp_release','Close a repledge and take back the gold'],['rp_edit','Change or undo repledge entries']]],
+ ['Staff / HR',[['hr_emp','Employee records'],['hr_att','Attendance and leave'],['hr_pay','Payroll (shows salaries)'],['hr_adv','Salary advances']]],
+ ['Other',[['x_excel','Export to Excel'],['x_backup','Download backups']]]];
+const PERM_SPLIT={loan:['l_new','l_pay','l_renew','l_topup','l_close'],editloan:['l_edit','l_txn'],auction:['au_mark','au_sale'],stock:['st_move','st_verify'],
+ v_reports:REPORTS.map(r=>'r_'+r[0]),v_accounts:['va_chart','va_vch','va_party','va_prepaid','va_fa'],accounts:['ac_vch','ac_chart','ac_party','ac_prepaid','ac_fa'],
+ repledge:['rp_new','rp_pay','rp_release','rp_edit'],hr:['hr_emp','hr_att'],payroll:['hr_pay','hr_adv'],export:['x_excel','x_backup']};
+const OLD_PRESET={staff:['loan','customer','photo','stock','v_overdue','v_stock','v_repledge','v_reports','ledger','export'],viewer:['v_overdue','v_stock','v_repledge','v_reports','v_accounts','ledger','export']};
+const expandPerms=L=>[...new Set(L.flatMap(k=>PERM_SPLIT[k]||[k]))];
+const PRESET={staff:expandPerms(OLD_PRESET.staff),viewer:expandPerms(OLD_PRESET.viewer)};
+const permCache=new WeakMap();
+function userPerms(u){
+  if(!u||!Array.isArray(u.perms))return PRESET[u&&u.role]||[];
+  let c=permCache.get(u);if(c&&c.src===u.perms&&c.len===u.perms.length)return c.out;
+  const out=expandPerms(u.perms);permCache.set(u,{src:u.perms,len:u.perms.length,out});return out;
+}
 function can(a){if(!curUser)return false;const u=maps.users.get(curUser.id)||curUser;if(u.role==='admin')return true;if(a==='admin')return false;return userPerms(u).includes(a)}
+const canAny=(...a)=>a.some(can);
+const AC_EDIT=PERM_SPLIT.accounts,AC_VIEW=PERM_SPLIT.v_accounts;
 function permBoxes(u){
   const have=new Set(userPerms(u));
-  return`<div id="euPerms" style="${u.role==='admin'?'display:none':''}"><h3>What this login can do</h3>${PERMS.map(([g,L])=>`<div style="margin:6px 0 10px"><b style="font-size:13px;color:var(--mut)">${g}</b>${L.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0"><input type="checkbox" data-perm="${k}" ${have.has(k)?'checked':''} style="width:auto;margin-top:3px"> <span>${t}</span></label>`).join('')}</div>`).join('')}
+  return`<div id="euPerms" style="${u.role==='admin'?'display:none':''}"><h3>What this login can do</h3>${PERMS.map(([g,L],gi)=>`<div style="margin:6px 0 10px" data-pg="${gi}"><b style="font-size:13px;color:var(--mut)">${g}</b> <a href="javascript:void 0" style="font-size:12px" onclick="permGroup(${gi},true)">tick all</a> · <a href="javascript:void 0" style="font-size:12px" onclick="permGroup(${gi},false)">clear</a>${L.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0"><input type="checkbox" data-perm="${k}" ${have.has(k)?'checked':''} style="width:auto;margin-top:3px"> <span>${t}</span></label>`).join('')}</div>`).join('')}
   <small style="color:var(--mut)">Dashboard, Loans and Customers can always be viewed. Settings and user management are for administrators only.</small></div>`;
 }
+function permGroup(i,on){document.querySelectorAll(`#euPerms [data-pg="${i}"] [data-perm]`).forEach(c=>{c.checked=on})}
 function rolePreset(r){const box=$('#euPerms');if(!box)return;box.style.display=r==='admin'?'none':'';const s=new Set(PRESET[r]||[]);box.querySelectorAll('[data-perm]').forEach(c=>{c.checked=s.has(c.dataset.perm)})}
-function readPerms(){return[...document.querySelectorAll('#euPerms [data-perm]')].filter(c=>c.checked).map(c=>c.dataset.perm)}
-function permSummary(u){if(u.role==='admin')return'Everything';const p=userPerms(u);return p.length?PERMS.flatMap(g=>g[1]).filter(x=>p.includes(x[0])).length+' permissions':'View only'}
+function readPerms(){const on=[...document.querySelectorAll('#euPerms [data-perm]')].filter(c=>c.checked).map(c=>c.dataset.perm),S=new Set(on);
+  return on.concat(Object.keys(PERM_SPLIT).filter(k=>PERM_SPLIT[k].every(x=>S.has(x))))}
+function permSummary(u){if(u.role==='admin')return'Everything';const p=userPerms(u);const n=PERMS.flatMap(g=>g[1]).filter(x=>p.includes(x[0])).length;return n?n+' permissions':'View only'}
 /* ============ CASH & BANK STATEMENTS, BANK RECONCILIATION ============ */
 function entriesFor(acc,F,T){ // entries touching one ledger between F and T (inclusive), with this ledger's debit / credit
   const out=[];
@@ -1372,7 +1458,7 @@ function reconHTML(){
    <tr><td><b>Balance expected in the bank statement</b></td><td class="n"><b>${fmt(adj)}</b></td></tr>
    ${diff===null?'<tr><td colspan="2" style="color:var(--mut)">Enter the bank statement balance above to see the difference.</td></tr>':`<tr><td>Balance as per bank statement</td><td class="n">${fmt(bankBal)}</td></tr><tr><td><b>Difference</b></td><td class="n"><b style="color:${Math.abs(diff)<0.01?'var(--ok,#1a7f37)':'#b42318'}">${fmt(diff)}</b></td></tr>`}
   </tbody></table>
-  ${diff!==null&&Math.abs(diff)>=0.01?`<div class="warn" style="margin:8px 0 0">Not yet matching. Look for entries in the bank statement that are not in the books (bank charges, interest credited, direct deposits): enter them as vouchers, then tick them here.${can('accounts')?` <button class="sm" onclick="newVoucher('payment')">+ Payment voucher</button> <button class="sm sec" onclick="newVoucher('receipt')">+ Receipt voucher</button>`:''}</div>`:''}
+  ${diff!==null&&Math.abs(diff)>=0.01?`<div class="warn" style="margin:8px 0 0">Not yet matching. Look for entries in the bank statement that are not in the books (bank charges, interest credited, direct deposits): enter them as vouchers, then tick them here.${can('ac_vch')?` <button class="sm" onclick="newVoucher('payment')">+ Payment voucher</button> <button class="sm sec" onclick="newVoucher('receipt')">+ Receipt voucher</button>`:''}</div>`:''}
   ${diff!==null&&Math.abs(diff)<0.01?`<div class="tools"><button onclick="saveRecon('${esc(acc)}','${D}',${bankBal})">Mark reconciled on ${dmy(D)}</button><button class="sec" onclick="printRecon()">Print statement</button></div>`:`<div class="tools"><button class="sec" onclick="printRecon()">Print statement</button></div>`}</div>
   <div class="tools" style="justify-content:space-between;align-items:center;margin-top:12px"><b>${state.rcAll?'All entries':'Entries not yet cleared'} up to ${dmy(D)}</b><label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" ${state.rcAll?'checked':''} onchange="state.rcAll=this.checked;refresh()"> Show cleared entries too</label></div>
   <div class="card tw"><table><thead><tr><th>Cleared</th><th>Book date</th><th>Ref</th><th>Particulars</th><th class="n">Deposit</th><th class="n">Withdrawal</th><th>Cleared on (bank date)</th></tr></thead><tbody>${show.map(x=>{const r=recOf(x.k,acc),K=esc(x.k);return`<tr${r&&r.d<=D?' style="opacity:.6"':''}><td><input type="checkbox" style="width:auto" aria-label="Cleared" ${r?'checked':''} onchange="recTick('${K}','${esc(acc)}',this.checked)"></td><td>${dmy(x.date)}</td><td>${esc(x.ref)}</td><td style="white-space:normal;min-width:180px">${esc(x.narr)}</td><td class="n">${x.dr?fmt(x.dr):''}</td><td class="n">${x.cr?fmt(x.cr):''}</td>
@@ -1560,13 +1646,13 @@ function faHTML(){
     return`<tr${s.gone?' style="opacity:.55"':''}><td><b>${esc(a.code)}</b></td><td>${esc(a.name)}<br><small style="color:var(--mut)">${esc(accName(a.cat))}${a.loc?' · '+esc(a.loc):''}</small></td><td>${dmy(a.date)}</td><td class="n">${fmt(a.cost)}</td>
     <td>${a.method==='wdv'?'WDV '+faRate(a)+'%':'Straight line'}<br><small style="color:var(--mut)">${a.life} yrs · residual ${fmt(a.residual||0)}</small></td><td class="n">${fmt(s.month)}</td><td class="n">${fmt(s.acc)}</td><td class="n"><b>${fmt(s.bv)}</b></td>
     <td>${s.gone?`<span class="b closed">${a.disp.amount>0?'Sold':'Written off'} ${dmy(a.disp.date)}</span>`:!s.held?'<span class="b">Not yet bought</span>':s.bv<=(+a.residual||0)+0.01?'<span class="b">Fully depreciated</span>':'<span class="b active">In use</span>'}</td>
-    <td><button class="sm" onclick="faView('${I}')">Schedule</button>${can('accounts')?` <button class="sec sm" onclick="editFA('${I}')">Edit</button>${a.disp?'':` <button class="sec sm" onclick="disposeFA('${I}')">Sell / write off</button>`}`:''}</td></tr>`}).join('');
+    <td><button class="sm" onclick="faView('${I}')">Schedule</button>${can('ac_fa')?` <button class="sec sm" onclick="editFA('${I}')">Edit</button>${a.disp?'':` <button class="sec sm" onclick="disposeFA('${I}')">Sell / write off</button>`}`:''}</td></tr>`}).join('');
   return`<p style="color:var(--mut);margin-top:0">Register each asset once. Depreciation is calculated every month and posted automatically on the last day of the month (Depreciation Dr, Accumulated Depreciation Cr).</p>
-  <div class="tools" style="align-items:end">${can('accounts')?'<button onclick="editFA()">+ Add fixed asset</button>':''}<div><label for="faDate">Values as on</label><input type="date" id="faDate" value="${D}" onchange="state.faDate=this.value;refresh()"></div><button class="sec" onclick="faRun()">Depreciation for a month</button><button class="sec" onclick="faPrint()">Print register</button></div>
+  <div class="tools" style="align-items:end">${can('ac_fa')?'<button onclick="editFA()">+ Add fixed asset</button>':''}<div><label for="faDate">Values as on</label><input type="date" id="faDate" value="${D}" onchange="state.faDate=this.value;refresh()"></div><button class="sec" onclick="faRun()">Depreciation for a month</button><button class="sec" onclick="faPrint()">Print register</button></div>
   <div class="card tw"><table><thead><tr><th>Code</th><th>Asset</th><th>Bought</th><th class="n">Cost</th><th>Method</th><th class="n">Depreciation for ${mLabel(D.slice(0,7))}</th><th class="n">Accumulated</th><th class="n">Book value</th><th>Status</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="10" style="color:var(--mut)">No fixed assets yet.</td></tr>'}</tbody>
   ${L.length?`<tfoot><tr><td colspan="3"><b>Total (assets in use)</b></td><td class="n">${fmt(T.cost)}</td><td></td><td class="n">${fmt(T.month)}</td><td class="n">${fmt(T.acc)}</td><td class="n"><b>${fmt(T.bv)}</b></td><td colspan="2"></td></tr></tfoot>`:''}</table></div>`;
 }
-function editFA(id){if(!need('accounts'))return;
+function editFA(id){if(!need('ac_fa'))return;
   const a=id?maps.fixedassets.get(id):{name:'',cat:(faCats()[0]||{}).id||SA('furn'),loc:'',date:today(),useDate:'',cost:'',residual:0,life:5,method:'slm',rate:'',src:state.acc||SA('cash'),p:'',goLive:today().slice(0,8)+'01',openDep:0,note:''};if(!a)return;
   const cats=faCats().map(c=>`<option value="${esc(c.id)}" ${c.id===a.cat?'selected':''}>${esc(c.code)} ${esc(c.name)}</option>`).join('');
   const src=cbOptions(a.src)+`<option value="${AP}" ${a.src===AP?'selected':''}>On credit — Accounts Payable (party)</option><option value="opening" ${a.src==='opening'?'selected':''}>Already owned before using this software</option>`;
@@ -1593,7 +1679,7 @@ function faCalc(){const o=faForm(),op=o.src==='opening';document.querySelectorAl
   const s=faSchedule(Object.assign({},o,{date:o.date||today(),goLive:o.goLive||today()})),first=s[0];
   $('#faTot').innerHTML=`<div><span>${o.method==='wdv'?'Rate per year':'Depreciation per month'}</span><b>${o.method==='wdv'?faRate(o)+'%':money((o.cost-o.residual)/(o.life*12))}</b></div><div><span>First month (${first?dmy(first.date):'-'})</span><b>${first?money(first.amt):'-'}</b></div><div><span>Months of depreciation</span><b>${s.length}</b></div>`;
 }
-function saveFA(id){if(!need('accounts'))return;(async()=>{
+function saveFA(id){if(!need('ac_fa'))return;(async()=>{
   const e=m=>{$('#faErr').textContent=m};if(boot!=='ready')return e('Still connecting.');
   const o=faForm();if(!o.name)return e('Enter the asset name.');if(!o.cat)return e('Choose the category.');if(!o.date)return e('Enter the purchase date.');if(!(o.cost>0))return e('Enter the cost.');
   if(!(o.life>=1))return e('Useful life must be at least 1 year.');if(o.residual>=o.cost)return e('Residual value must be less than the cost.');
@@ -1605,13 +1691,13 @@ function saveFA(id){if(!need('accounts'))return;(async()=>{
   if(a0)Object.assign(a0,o,{editedBy:curUser.username});
   else{const n=db.fixedassets.reduce((m,x)=>Math.max(m,parseInt(String(x.code).replace(/\D/g,''))||0),0)+1;addDoc('fixedassets',Object.assign({id:uid(),code:'FA-'+String(n).padStart(4,'0'),by:curUser.username},o))}
   if(o.src!==AP&&o.src!=='opening')state.acc=o.src;save();closeModal();toast('Fixed asset saved');refresh()})()}
-async function delFA(id){if(!need('accounts'))return;const a=maps.fixedassets.get(id);if(!a)return;if(!await lockGuard(a.src==='opening'?a.goLive:a.date,'delete fixed asset'))return;if(!await ask(`Delete ${a.code} ${a.name} and all its depreciation entries?`,'Delete'))return;maps.fixedassets.delete(id);db.fixedassets=[...maps.fixedassets.values()];save();closeModal();refresh()}
-function disposeFA(id){if(!need('accounts'))return;const a=maps.fixedassets.get(id);if(!a)return;
+async function delFA(id){if(!need('ac_fa'))return;const a=maps.fixedassets.get(id);if(!a)return;if(!await lockGuard(a.src==='opening'?a.goLive:a.date,'delete fixed asset'))return;if(!await ask(`Delete ${a.code} ${a.name} and all its depreciation entries?`,'Delete'))return;maps.fixedassets.delete(id);db.fixedassets=[...maps.fixedassets.values()];save();closeModal();refresh()}
+function disposeFA(id){if(!need('ac_fa'))return;const a=maps.fixedassets.get(id);if(!a)return;
   openModal(`<h2>Sell or write off ${esc(a.code)} ${esc(a.name)}</h2><div class="row"><div><label for="fxDate">Date</label><input type="date" id="fxDate" value="${today()}" oninput="fxCalc('${esc(id)}')"></div><div><label for="fxAmt">Amount received (₹) <small>0 = write off</small></label><input type="number" min="0" step="0.01" id="fxAmt" value="0" oninput="fxCalc('${esc(id)}')"></div><div><label for="fxAcc">Received into</label><select id="fxAcc">${cbOptions(state.acc)}</select></div></div>
   <div class="tot" id="fxTot"></div><div id="fxErr" class="err"></div><div class="tools"><button onclick="saveDispose('${esc(id)}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);fxCalc(id)}
 function fxCalc(id){const a=maps.fixedassets.get(id),d=$('#fxDate').value||today(),t=Object.assign({},a,{disp:{date:d}}),s=faStatus(t,addDays(d,-1)),acc=faSchedule(t).filter(x=>x.date<=d).reduce((m,x)=>x.acc,a.src==='opening'?+a.openDep||0:0),bv=r2((+a.cost||0)-acc),got=r2(parseFloat($('#fxAmt').value)||0);
   $('#fxTot').innerHTML=`<div><span>Book value on ${dmy(d)}</span><b>${money(bv)}</b></div><div><span>${got-bv>=0?'Profit':'Loss'} on sale</span><b>${money(Math.abs(got-bv))}</b></div>`}
-async function saveDispose(id){if(!need('accounts'))return;const a=maps.fixedassets.get(id),d=$('#fxDate').value;if(!d)return;if(d<(a.src==='opening'?a.goLive:a.date)){$('#fxErr').textContent='The date is before the asset was bought.';return}
+async function saveDispose(id){if(!need('ac_fa'))return;const a=maps.fixedassets.get(id),d=$('#fxDate').value;if(!d)return;if(d<(a.src==='opening'?a.goLive:a.date)){$('#fxErr').textContent='The date is before the asset was bought.';return}
   if(!await lockGuard(d,'sale of '+a.name))return;a.disp={date:d,amount:r2(parseFloat($('#fxAmt').value)||0),acc:$('#fxAcc').value,by:curUser.username};save();closeModal();toast('Saved');refresh()}
 function faView(id){const a=maps.fixedassets.get(id);if(!a)return;const td=today();
   showDoc(`${head()}<h3>DEPRECIATION SCHEDULE</h3><p><b>${esc(a.code)} ${esc(a.name)}</b> · ${esc(accName(a.cat))}<br>Bought ${dmy(a.date)} for ${money(a.cost)} · ${a.method==='wdv'?'Written down value at '+faRate(a)+'% a year':'Straight line'} · life ${a.life} years · residual ${money(a.residual||0)}${a.src==='opening'?`<br>Already depreciated ${money(a.openDep||0)} before ${dmy(a.goLive)}`:''}</p>
@@ -1637,9 +1723,9 @@ const empAct=(e,m)=>{const s=m+'-01',en=mEnd(s);return e.join<=en&&(!e.left||e.l
 const sumAmt=L=>r2((L||[]).reduce((s,x)=>s+(+x.a||0),0));
 const empGross=e=>r2((+e.basic||0)+sumAmt(e.allow));
 function hr(){
-  const tabs=[...(can('hr')?[['emp','Employees'],['att','Attendance'],['leave','Leave']]:[]),...(can('payroll')?[['pay','Payroll'],['adv','Advances']]:[])];
+  const tabs=[...(can('hr_emp')?[['emp','Employees']]:[]),...(can('hr_att')?[['att','Attendance'],['leave','Leave']]:[]),...(can('hr_pay')?[['pay','Payroll']]:[]),...(can('hr_adv')?[['adv','Advances']]:[])];
   if(!tabs.length)return'<div class="warn">Your login cannot open this page.</div>';
-  if(can('payroll')&&boot==='ready'&&ensureAP()){save()}
+  if(canAny('hr_pay','hr_adv')&&boot==='ready'&&ensureAP()){save()}
   const t=tabs.some(x=>x[0]===state.hrTab)?state.hrTab:tabs[0][0];
   return`<h2>Staff / HR</h2><div class="tools">${tabs.map(x=>`<button class="${t===x[0]?'':'sec'}" onclick="state.hrTab='${x[0]}';refresh()">${x[1]}</button>`).join('')}</div>${t==='emp'?empHTML():t==='att'?attHTML():t==='leave'?leaveHTML():t==='pay'?payHTML():advHTML()}`;
 }
@@ -1647,12 +1733,12 @@ function hr(){
 function empHTML(){
   const q=(state.eQ||'').toLowerCase(),all=state.eAll,L=db.employees.slice().sort((a,b)=>String(a.code).localeCompare(b.code)).filter(e=>(all||!e.left||e.left>=today())&&(!q||(e.name+' '+e.code+' '+(e.phone||'')+' '+(e.desig||'')).toLowerCase().includes(q)));
   return`<div class="tools" style="align-items:end"><button onclick="editEmp()">+ Add employee</button><div><label for="eQ">Search</label><input id="eQ" value="${esc(state.eQ||'')}" oninput="state.eQ=this.value;clearTimeout(window.__eq);window.__eq=setTimeout(()=>{refresh();const x=$('#eQ');if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length)}},300)"></div><label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" ${all?'checked':''} onchange="state.eAll=this.checked;refresh()"> Show staff who have left</label></div>
-  <div class="card tw"><table><thead><tr><th>Code</th><th>Name</th><th>Designation</th><th>Phone</th><th>Joined</th><th class="n">Monthly salary</th><th>Status</th><th></th></tr></thead><tbody>${L.map(e=>`<tr><td>${esc(e.code)}</td><td>${e.photo&&blob(e.photo)?`<img src="${blob(e.photo)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px">`:''}<b>${esc(e.name)}</b></td><td>${esc(e.desig||'')}</td><td>${esc(e.phone||'')}</td><td>${dmy(e.join)}</td><td class="n">${can('payroll')?fmt(empGross(e)):'—'}</td><td>${e.left&&e.left<=today()?`<span class="b closed">Left ${dmy(e.left)}</span>`:'<span class="b active">Working</span>'}</td><td><button class="sm" onclick="viewEmp('${esc(e.id)}')">Open</button> <button class="sec sm" onclick="editEmp('${esc(e.id)}')">Edit</button></td></tr>`).join('')||'<tr><td colspan="8" style="color:var(--mut)">No employees yet.</td></tr>'}</tbody></table></div>`;
+  <div class="card tw"><table><thead><tr><th>Code</th><th>Name</th><th>Designation</th><th>Phone</th><th>Joined</th><th class="n">Monthly salary</th><th>Status</th><th></th></tr></thead><tbody>${L.map(e=>`<tr><td>${esc(e.code)}</td><td>${e.photo&&blob(e.photo)?`<img src="${blob(e.photo)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px">`:''}<b>${esc(e.name)}</b></td><td>${esc(e.desig||'')}</td><td>${esc(e.phone||'')}</td><td>${dmy(e.join)}</td><td class="n">${can('hr_pay')?fmt(empGross(e)):'—'}</td><td>${e.left&&e.left<=today()?`<span class="b closed">Left ${dmy(e.left)}</span>`:'<span class="b active">Working</span>'}</td><td><button class="sm" onclick="viewEmp('${esc(e.id)}')">Open</button> <button class="sec sm" onclick="editEmp('${esc(e.id)}')">Edit</button></td></tr>`).join('')||'<tr><td colspan="8" style="color:var(--mut)">No employees yet.</td></tr>'}</tbody></table></div>`;
 }
 let empRows={allow:[],ded:[]};
-function editEmp(id){if(!need('hr'))return;
+function editEmp(id){if(!need('hr_emp'))return;
   const e=id?maps.employees.get(id):{name:'',desig:'',dept:'',phone:'',email:'',addr:'',dob:'',join:today(),left:'',idno:'',pan:'',bank:'',bankAc:'',ifsc:'',emerg:'',basic:'',allow:[],ded:[],cl:12,sl:12,login:'',note:'',photo:''};if(!e)return;
-  empRows={allow:(e.allow||[]).map(x=>({...x})),ded:(e.ded||[]).map(x=>({...x}))};const P=can('payroll');
+  empRows={allow:(e.allow||[]).map(x=>({...x})),ded:(e.ded||[]).map(x=>({...x}))};const P=can('hr_pay');
   const F=(k,l,t,full)=>`<div${full?' style="grid-column:1/-1"':''}><label for="em_${k}">${l}</label><input id="em_${k}" type="${t||'text'}" value="${esc(e[k]||'')}"></div>`;
   openModal(`<h2>${id?'Edit':'Add'} employee${id?' '+esc(e.code):''}</h2>
   <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px">${e.photo&&blob(e.photo)?`<img id="emPhotoImg" src="${blob(e.photo)}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">`:'<div id="emPhotoImg" style="width:64px;height:64px;border-radius:50%;background:#eee"></div>'}
@@ -1673,16 +1759,16 @@ function editEmp(id){if(!need('hr'))return;
 function empRowsDraw(){const R=(k)=>empRows[k].map((x,i)=>`<div style="display:flex;gap:6px;margin:4px 0"><input aria-label="Name" placeholder="${k==='allow'?'e.g. HRA':'e.g. Staff welfare'}" value="${esc(x.n)}" oninput="empRows.${k}[${i}].n=this.value"><input aria-label="Amount" type="number" step="0.01" style="width:110px" value="${esc(x.a)}" oninput="empRows.${k}[${i}].a=this.value;empTot()"><button class="red sm" onclick="empRows.${k}.splice(${i},1);empRowsDraw()">✕</button></div>`).join('');$('#emAllow').innerHTML=R('allow');$('#emDed').innerHTML=R('ded');empTot()}
 function empTot(){const b=+$('#em_basic').value||0,g=r2(b+sumAmt(empRows.allow)),d=sumAmt(empRows.ded);$('#emTot').innerHTML=`<div><span>Gross salary</span><b>${money(g)}</b></div><div><span>Fixed deductions</span><b>${money(d)}</b></div><div><span>Net salary (before advances)</span><b>${money(g-d)}</b></div>`}
 async function empPhoto(f){if(!f)return;try{const b=await compress(f,600,.8),id=await upPhoto(b);$('#em_photo').value=id;const i=$('#emPhotoImg');if(i)i.outerHTML=`<img id="emPhotoImg" src="${blob(id)}" alt="" style="width:64px;height:64px;border-radius:50%;object-fit:cover">`}catch(e){toast('Could not use that photo')}}
-function saveEmp(id){if(!need('hr'))return;
+function saveEmp(id){if(!need('hr_emp'))return;
   const v=k=>($('#em_'+k)||{}).value,E=m=>{$('#emErr').textContent=m};if(boot!=='ready')return E('Still connecting.');
   const o={name:v('name').trim(),desig:v('desig').trim(),dept:v('dept').trim(),phone:v('phone').trim(),email:v('email').trim(),dob:v('dob'),join:v('join'),left:v('left'),idno:v('idno').trim(),pan:v('pan').trim().toUpperCase(),addr:v('addr').trim(),emerg:v('emerg').trim(),bank:v('bank').trim(),bankAc:v('bankAc').trim(),ifsc:v('ifsc').trim().toUpperCase(),cl:+v('cl')||0,sl:+v('sl')||0,login:v('login'),note:v('note').trim(),photo:v('photo'),docs:attTake()};
   if(!o.name)return E('Enter the name.');if(!o.join)return E('Enter the date of joining.');if(o.left&&o.left<o.join)return E('Leaving date is before joining.');
-  if(can('payroll')){o.basic=r2(parseFloat(v('basic'))||0);o.allow=empRows.allow.filter(x=>x.n||+x.a).map(x=>({n:x.n.trim()||'Allowance',a:r2(+x.a||0)}));o.ded=empRows.ded.filter(x=>x.n||+x.a).map(x=>({n:x.n.trim()||'Deduction',a:r2(+x.a||0)}))}
+  if(can('hr_pay')){o.basic=r2(parseFloat(v('basic'))||0);o.allow=empRows.allow.filter(x=>x.n||+x.a).map(x=>({n:x.n.trim()||'Allowance',a:r2(+x.a||0)}));o.ded=empRows.ded.filter(x=>x.n||+x.a).map(x=>({n:x.n.trim()||'Deduction',a:r2(+x.a||0)}))}
   if(id){const e=maps.employees.get(id);if(!e)return;Object.assign(e,o,{editedBy:curUser.username})}
   else{const n=db.employees.reduce((m,x)=>Math.max(m,parseInt(String(x.code).replace(/\D/g,''))||0),0)+1;addDoc('employees',Object.assign({id:uid(),code:'EMP-'+String(n).padStart(3,'0'),basic:0,allow:[],ded:[],by:curUser.username},o))}
   save();closeModal();toast('Employee saved');refresh();
 }
-function viewEmp(id){const e=maps.employees.get(id);if(!e)return;const y=today().slice(0,4),lv=leaveBal(e,y),P=can('payroll'),adv=advBal(e.id);
+function viewEmp(id){const e=maps.employees.get(id);if(!e)return;const y=today().slice(0,4),lv=leaveBal(e,y),P=can('hr_pay'),adv=advBal(e.id);
   const R=(l,v)=>v?`<tr><td style="color:var(--mut);width:40%">${l}</td><td>${v}</td></tr>`:'';
   openModal(`<div style="display:flex;gap:12px;align-items:center">${e.photo&&blob(e.photo)?`<img src="${blob(e.photo)}" alt="" style="width:72px;height:72px;border-radius:50%;object-fit:cover">`:''}<div><h2 style="margin:0">${esc(e.name)}</h2><span style="color:var(--mut)">${esc(e.code)} · ${esc(e.desig||'')}${e.dept?' · '+esc(e.dept):''}</span></div></div>
   <table style="margin-top:10px">${R('Phone',esc(e.phone))}${R('Email',esc(e.email))}${R('Address',esc(e.addr))}${R('Date of birth',dmy(e.dob))}${R('Joined',dmy(e.join))}${R('Left',dmy(e.left))}${R('Aadhaar / ID',esc(e.idno))}${R('PAN',esc(e.pan))}${R('Bank',esc([e.bank,e.bankAc,e.ifsc].filter(Boolean).join(' · ')))}${R('Emergency contact',esc(e.emerg))}${R('App login',e.login&&maps.users.get(e.login)?esc(maps.users.get(e.login).username):'')}
@@ -1701,9 +1787,9 @@ function attHTML(){
   <p style="color:var(--mut);margin:6px 0">Tap a day to change it: ${ATT.map(x=>`<b>${x[0]}</b> ${x[1]}`).join(' → ')} → blank.</p>
   <div class="card tw"><table style="font-size:13px"><thead><tr><th style="position:sticky;left:0;background:var(--card,#fff)">Employee</th>${head}<th>Total</th></tr></thead><tbody>${rows||`<tr><td colspan="${n+2}" style="color:var(--mut)">No employees in this month.</td></tr>`}</tbody></table></div>`;
 }
-function attSet(e,m,dd,v){if(!can('hr'))return;const id=attId(e,m);let r=maps.attendance.get(id);if(!r){r={id,emp:e,month:m,days:{}};addDoc('attendance',r)}if(v)r.days[dd]=v;else delete r.days[dd];r.by=curUser.username}
-function attCycle(e,m,dd){if(!need('hr'))return;const cur=attGet(e,m)[dd]||'',i=ATT.findIndex(x=>x[0]===cur),nx=i<0?ATT[0][0]:i+1<ATT.length?ATT[i+1][0]:'';attSet(e,m,dd,nx);save();refresh()}
-function attAllToday(){if(!need('hr'))return;const td=today(),m=td.slice(0,7),dd=td.slice(8,10);let n=0;db.employees.filter(e=>empAct(e,m)&&e.join<=td&&(!e.left||e.left>=td)).forEach(e=>{if(!attGet(e.id,m)[dd]){attSet(e.id,m,dd,'P');n++}});save();toast(n+' marked present');refresh()}
+function attSet(e,m,dd,v){if(!can('hr_att'))return;const id=attId(e,m);let r=maps.attendance.get(id);if(!r){r={id,emp:e,month:m,days:{}};addDoc('attendance',r)}if(v)r.days[dd]=v;else delete r.days[dd];r.by=curUser.username}
+function attCycle(e,m,dd){if(!need('hr_att'))return;const cur=attGet(e,m)[dd]||'',i=ATT.findIndex(x=>x[0]===cur),nx=i<0?ATT[0][0]:i+1<ATT.length?ATT[i+1][0]:'';attSet(e,m,dd,nx);save();refresh()}
+function attAllToday(){if(!need('hr_att'))return;const td=today(),m=td.slice(0,7),dd=td.slice(8,10);let n=0;db.employees.filter(e=>empAct(e,m)&&e.join<=td&&(!e.left||e.left>=td)).forEach(e=>{if(!attGet(e.id,m)[dd]){attSet(e.id,m,dd,'P');n++}});save();toast(n+' marked present');refresh()}
 function attPrint(){const m=state.attM||today().slice(0,7);
   showDoc(`${head()}<h3>ATTENDANCE — ${mLabel(m).toUpperCase()}</h3><table style="width:100%;border-collapse:collapse"><tr><th>Employee</th><th>Present</th><th>Half days</th><th>Absent</th><th>CL</th><th>SL</th><th>Weekly off</th><th>Holidays</th></tr>${db.employees.filter(e=>empAct(e,m)).map(e=>{const c=attCount(e.id,m);return`<tr><td>${esc(e.code)} ${esc(e.name)}</td><td>${c.P}</td><td>${c.HD}</td><td>${c.A}</td><td>${c.CL}</td><td>${c.SL}</td><td>${c.WO}</td><td>${c.H}</td></tr>`}).join('')}</table>`,'attendance-'+m+'.html')}
 /* leave */
@@ -1721,20 +1807,20 @@ function advHTML(){
   return`<div class="tools"><button onclick="editAdv()">+ Give advance / staff loan</button></div>
   <h3>Outstanding</h3><div class="card tw"><table><thead><tr><th>Employee</th><th class="n">Balance to recover</th><th class="n">Recovered each month</th><th></th></tr></thead><tbody>${byEmp.map(x=>`<tr><td>${esc(empName(x.e))}</td><td class="n"><b>${fmt(x.bal)}</b></td><td class="n">${fmt(Math.min(x.inst,x.bal))}</td><td><button class="sec sm" onclick="repayAdv('${esc(x.e)}')">Repaid in cash</button></td></tr>`).join('')||'<tr><td colspan="4" style="color:var(--mut)">Nothing outstanding.</td></tr>'}</tbody></table></div>
   <h3>All advances</h3><div class="card tw"><table><thead><tr><th>Date</th><th>Employee</th><th class="n">Amount</th><th class="n">Monthly recovery</th><th>Paid from</th><th>Note</th><th></th></tr></thead><tbody>${L.map(a=>`<tr><td>${dmy(a.date)}</td><td>${esc(empName(a.emp))}</td><td class="n">${fmt(a.amount)}</td><td class="n">${fmt(a.inst)}</td><td>${esc(accName(a.acc))}</td><td>${esc(a.note||'')}${attIcon(a.att)}</td><td><button class="sec sm" onclick="editAdv('${esc(a.id)}')">Edit</button></td></tr>`).join('')||'<tr><td colspan="7" style="color:var(--mut)">None yet.</td></tr>'}</tbody></table></div>`}
-function editAdv(id){if(!need('payroll'))return;const a=id?maps.advances.get(id):{emp:'',date:today(),amount:'',inst:'',acc:state.acc||SA('cash'),note:''};if(!a)return;
+function editAdv(id){if(!need('hr_adv'))return;const a=id?maps.advances.get(id):{emp:'',date:today(),amount:'',inst:'',acc:state.acc||SA('cash'),note:''};if(!a)return;
   openModal(`<h2>${id?'Edit':'Give'} advance / staff loan</h2><div class="row"><div><label for="avEmp">Employee</label><select id="avEmp">${db.employees.filter(e=>!e.left||e.left>=today()||e.id===a.emp).map(e=>`<option value="${esc(e.id)}" ${e.id===a.emp?'selected':''}>${esc(e.code)} ${esc(e.name)}</option>`).join('')}</select></div>
   <div><label for="avDate">Date</label><input type="date" id="avDate" value="${esc(a.date)}"></div><div><label for="avAmt">Amount (₹)</label><input type="number" min="0" step="0.01" id="avAmt" value="${esc(a.amount)}"></div>
   <div><label for="avInst">Recover from salary each month (₹)</label><input type="number" min="0" step="0.01" id="avInst" value="${esc(a.inst)}"></div><div><label for="avAcc">Paid from</label><select id="avAcc">${cbOptions(a.acc)}</select></div>
   <div style="grid-column:1/-1"><label for="avNote">Note</label><input id="avNote" value="${esc(a.note||'')}"></div></div>${attBox(a.att)}
   <div id="avErr" class="err"></div><div class="tools"><button onclick="saveAdv('${id?esc(id):''}')">Save</button>${id?`<button class="red" onclick="delAdv('${esc(id)}')">Delete</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>`)}
-async function saveAdv(id){if(!need('payroll'))return;const E=m=>{$('#avErr').textContent=m};
+async function saveAdv(id){if(!need('hr_adv'))return;const E=m=>{$('#avErr').textContent=m};
   const o={emp:$('#avEmp').value,date:$('#avDate').value,amount:r2(parseFloat($('#avAmt').value)||0),inst:r2(parseFloat($('#avInst').value)||0),acc:$('#avAcc').value,note:$('#avNote').value.trim(),att:attTake()};
   if(!o.emp)return E('Choose the employee.');if(!o.date)return E('Enter the date.');if(!(o.amount>0))return E('Enter the amount.');
   const a0=id&&maps.advances.get(id);if(!await lockGuard(a0&&a0.date<o.date?a0.date:o.date,'staff advance'))return;
   seedChart();ensureAP();if(a0)Object.assign(a0,o);else addDoc('advances',Object.assign({id:uid(),repays:[],by:curUser.username},o));state.acc=o.acc;save();closeModal();toast('Saved');refresh()}
-async function delAdv(id){if(!need('payroll'))return;const a=maps.advances.get(id);if(!a)return;if(!await lockGuard(a.date,'delete staff advance'))return;if(!await ask('Delete this advance?','Delete'))return;maps.advances.delete(id);db.advances=[...maps.advances.values()];save();closeModal();refresh()}
-function repayAdv(emp){if(!need('payroll'))return;openModal(`<h2>Advance repaid in cash — ${esc(empName(emp))}</h2><div class="row"><div><label for="rpD">Date</label><input type="date" id="rpD" value="${today()}"></div><div><label for="rpA">Amount (₹)</label><input type="number" id="rpA" min="0" step="0.01" value="${advBal(emp)}"></div><div><label for="rpAcc">Received into</label><select id="rpAcc">${cbOptions(state.acc)}</select></div></div><div class="tools"><button onclick="saveRepay('${esc(emp)}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`)}
-async function saveRepay(emp){if(!need('payroll'))return;const d=$('#rpD').value,amt=r2(parseFloat($('#rpA').value)||0);if(!(amt>0)||!d)return;if(!await lockGuard(d,'advance repayment'))return;const a=db.advances.filter(x=>x.emp===emp).sort((x,y)=>String(y.date).localeCompare(x.date))[0];if(!a)return;(a.repays=a.repays||[]).push({id:uid(),date:d,amount:amt,acc:$('#rpAcc').value,by:curUser.username});save();closeModal();toast('Saved');refresh()}
+async function delAdv(id){if(!need('hr_adv'))return;const a=maps.advances.get(id);if(!a)return;if(!await lockGuard(a.date,'delete staff advance'))return;if(!await ask('Delete this advance?','Delete'))return;maps.advances.delete(id);db.advances=[...maps.advances.values()];save();closeModal();refresh()}
+function repayAdv(emp){if(!need('hr_adv'))return;openModal(`<h2>Advance repaid in cash — ${esc(empName(emp))}</h2><div class="row"><div><label for="rpD">Date</label><input type="date" id="rpD" value="${today()}"></div><div><label for="rpA">Amount (₹)</label><input type="number" id="rpA" min="0" step="0.01" value="${advBal(emp)}"></div><div><label for="rpAcc">Received into</label><select id="rpAcc">${cbOptions(state.acc)}</select></div></div><div class="tools"><button onclick="saveRepay('${esc(emp)}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`)}
+async function saveRepay(emp){if(!need('hr_adv'))return;const d=$('#rpD').value,amt=r2(parseFloat($('#rpA').value)||0);if(!(amt>0)||!d)return;if(!await lockGuard(d,'advance repayment'))return;const a=db.advances.filter(x=>x.emp===emp).sort((x,y)=>String(y.date).localeCompare(x.date))[0];if(!a)return;(a.repays=a.repays||[]).push({id:uid(),date:d,amount:amt,acc:$('#rpAcc').value,by:curUser.username});save();closeModal();toast('Saved');refresh()}
 /* payroll */
 function payHTML(){
   const m=state.payM||today().slice(0,7),P=maps.payroll.get(m);
@@ -1752,16 +1838,16 @@ function payHTML(){
 }
 const payNet=l=>r2(l.gross-l.fixed-(+l.other||0)-(+l.adv||0));
 function payLines(m){return db.employees.filter(e=>empAct(e,m)).sort((a,b)=>String(a.code).localeCompare(b.code)).map(e=>{const bal=advBal(e.id);return{emp:e.id,basic:+e.basic||0,allow:(e.allow||[]).map(x=>({...x})),ded:(e.ded||[]).map(x=>({...x})),gross:empGross(e),fixed:sumAmt(e.ded),other:0,why:'',adv:r2(Math.max(0,Math.min(advInst(e.id),bal)))}})}
-function preparePay(m){if(!need('payroll'))return;if(maps.payroll.get(m))return;addDoc('payroll',{id:m,month:m,status:'draft',lines:payLines(m),by:curUser.username});save();refresh()}
-function refreshPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;const old=new Map(P.lines.map(l=>[l.emp,l]));P.lines=payLines(m).map(l=>{const o=old.get(l.emp);return o?Object.assign(l,{other:o.other,why:o.why,adv:o.adv}):l});save();refresh()}
-function payEdit(m,i,k,v){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;const l=P.lines[i];if(k==='why')l.why=v;else l[k]=r2(Math.max(0,parseFloat(v)||0));if(k==='adv'&&l.adv>advBal(l.emp)+(P.status==='paid'?l.adv:0))toast('That is more than the advance balance');if(payNet(l)<0)toast('Net pay is below zero for '+empName(l.emp));save();refresh()}
-async function payPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m),d=$('#ppDate').value,acc=$('#ppAcc').value;if(!P||!d)return;
+function preparePay(m){if(!need('hr_pay'))return;if(maps.payroll.get(m))return;addDoc('payroll',{id:m,month:m,status:'draft',lines:payLines(m),by:curUser.username});save();refresh()}
+function refreshPay(m){if(!need('hr_pay'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;const old=new Map(P.lines.map(l=>[l.emp,l]));P.lines=payLines(m).map(l=>{const o=old.get(l.emp);return o?Object.assign(l,{other:o.other,why:o.why,adv:o.adv}):l});save();refresh()}
+function payEdit(m,i,k,v){if(!need('hr_pay'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;const l=P.lines[i];if(k==='why')l.why=v;else l[k]=r2(Math.max(0,parseFloat(v)||0));if(k==='adv'&&l.adv>advBal(l.emp)+(P.status==='paid'?l.adv:0))toast('That is more than the advance balance');if(payNet(l)<0)toast('Net pay is below zero for '+empName(l.emp));save();refresh()}
+async function payPay(m){if(!need('hr_pay'))return;const P=maps.payroll.get(m),d=$('#ppDate').value,acc=$('#ppAcc').value;if(!P||!d)return;
   if(P.lines.some(l=>payNet(l)<0)){toast('Net pay is below zero for someone. Correct the deductions first.');return}
   const tot=r2(P.lines.reduce((s,l)=>s+payNet(l),0));if(!await lockGuard(d,'payroll '+mLabel(m)))return;
   if(!await ask(`Pay ${money(tot)} net salary for ${mLabel(m)} from ${accName(acc)} on ${dmy(d)} and post it to the accounts?`,'Pay & post'))return;
   seedChart();ensureAP();Object.assign(P,{status:'paid',date:d,acc,paidBy:curUser.username,paidOn:new Date().toISOString(),att:attTake()});state.acc=acc;save();toast('Payroll paid and posted');refresh()}
-async function unpayPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status!=='paid')return;if(!await lockGuard(P.date,'undo payroll '+mLabel(m)))return;if(!await ask(`Undo the payment of ${mLabel(m)} payroll? Its accounting entry is removed and it becomes a draft again.`,'Undo payment'))return;P.status='draft';delete P.date;save();refresh()}
-async function delPay(m){if(!need('payroll'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;if(!await ask('Delete this draft payroll?','Delete'))return;maps.payroll.delete(m);db.payroll=[...maps.payroll.values()];save();refresh()}
+async function unpayPay(m){if(!need('hr_pay'))return;const P=maps.payroll.get(m);if(!P||P.status!=='paid')return;if(!await lockGuard(P.date,'undo payroll '+mLabel(m)))return;if(!await ask(`Undo the payment of ${mLabel(m)} payroll? Its accounting entry is removed and it becomes a draft again.`,'Undo payment'))return;P.status='draft';delete P.date;save();refresh()}
+async function delPay(m){if(!need('hr_pay'))return;const P=maps.payroll.get(m);if(!P||P.status==='paid')return;if(!await ask('Delete this draft payroll?','Delete'))return;maps.payroll.delete(m);db.payroll=[...maps.payroll.values()];save();refresh()}
 function payslip(m,emp){const P=maps.payroll.get(m),l=P&&P.lines.find(x=>x.emp===emp),e=maps.employees.get(emp);if(!l||!e)return;const c=attCount(emp,m);
   const R=(a,b)=>`<tr><td>${esc(a)}</td><td style="text-align:right">${fmt(b)}</td></tr>`;
   showDoc(`${head()}<h3>PAYSLIP — ${mLabel(m).toUpperCase()}</h3><p><b>${esc(e.name)}</b> (${esc(e.code)}) · ${esc(e.desig||'')}<br>Joined ${dmy(e.join)}${e.bankAc?' · Bank A/c '+esc(e.bankAc):''}${e.pan?' · PAN '+esc(e.pan):''}<br>Attendance: present ${c.P+c.HD/2}, absent ${c.A+c.HD/2}, leave ${c.CL+c.SL}</p>
@@ -2693,7 +2779,7 @@ function renderPhotos(){
   ip.innerHTML=(sdocs.length?`<div style="width:100%"><small style="color:var(--mut)">Saved with this customer:</small></div>`+docThumbs(sdocs):'')+docThumbs(draft.docs,'rmDraftDoc');
 }
 function rmDraftDoc(i){const d=draft.docs[i];if(d)URL.revokeObjectURL(d.url);draft.docs.splice(i,1);renderPhotos()}
-async function createLoan(){if(!need('loan'))return;
+async function createLoan(){if(!need('l_new'))return;
   const s=db.settings,err=m=>{$('#nErr').textContent=m;return false};
   if(boot!=='ready'||unconfirmed)return err('Still connecting to the database. Wait a moment and try again.');
   let custId=$('#nCust').value,newC=null;
@@ -2784,9 +2870,9 @@ function viewLoan(id,asOf){
   ${l.auction?`<div class="warn" style="margin-top:12px"><b>Auction:</b> sold on ${dmy(l.auction.date)} for ${money(l.auction.amount)}${l.auction.buyer?' to '+esc(l.auction.buyer):''}. ${l.auction.surplus>0?'Surplus returned to customer: '+money(l.auction.surplus):''}${l.auction.shortfall>0?'Shortfall (loss): '+money(l.auction.shortfall):''}</div>`:''}
   <div id="lphotos"></div>
   <h3>Ledger</h3><div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th class="n">Interest</th><th class="n">Penal</th><th class="n">Principal</th><th>Cash / bank</th><th>Note</th><th></th></tr></thead><tbody>${
-   l.txns.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td class="n">${fmt(t.int)}</td><td class="n">${fmt(t.pen)}</td><td class="n">${fmt(t.prin)}</td><td>${t.type==='writeoff'?'—':esc(accName(t.acc||'a_cash'))}</td><td>${esc(t.note||'')}${t.by?` <small style="color:var(--mut)">· ${esc(t.by)}</small>`:''}</td><td>${['payment','renew','close','topup'].includes(t.type)?`<button class="sec sm" onclick="printReceipt('${I}','${esc(t.id)}')">Receipt</button> `:''}${can('editloan')?`<button class="sec sm" onclick="editLoanTxn('${I}','${esc(t.id)}')">Edit</button>`:''}</td></tr>`).join('')}</tbody></table></div>
+   l.txns.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td class="n">${fmt(t.int)}</td><td class="n">${fmt(t.pen)}</td><td class="n">${fmt(t.prin)}</td><td>${t.type==='writeoff'?'—':esc(accName(t.acc||'a_cash'))}</td><td>${esc(t.note||'')}${t.by?` <small style="color:var(--mut)">· ${esc(t.by)}</small>`:''}</td><td>${['payment','renew','close','topup'].includes(t.type)?`<button class="sec sm" onclick="printReceipt('${I}','${esc(t.id)}')">Receipt</button> `:''}${can('l_txn')?`<button class="sec sm" onclick="editLoanTxn('${I}','${esc(t.id)}')">Edit</button>`:''}</td></tr>`).join('')}</tbody></table></div>
   ${loanEditsHTML(l)}
-  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button>${can('editloan')?`<button class="sec" onclick="editLoan('${I}')">Edit loan</button>`:''}</div>`);
+  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button>${can('l_edit')?`<button class="sec" onclick="editLoan('${I}')">Edit loan</button>`:''}</div>`);
   loanPhotosUI(id);ensurePhotos([c.photo,...(l.photos||[])]).then(()=>{if($('#lphotos'))loanPhotosUI(id)}).catch(()=>{});
 }
 function auctionForm(l,d){
@@ -2815,7 +2901,7 @@ function manualPay(d){
 function payNote(a){const s=[];if(a.xint>0)s.push(`incl. ${money(a.xint)} extra interest`);if(a.waive>0)s.push(`${money(a.waive)} interest given as discount`);return s.length?' ('+s.join(', ')+')':''}
 function splitTxn(type,date,a,acc,note){const t={date,type,amount:r2(a.int+a.xint+a.pen+a.prin),int:r2(a.int+a.xint),pen:a.pen,prin:a.prin,acc,note:note+payNote(a),split:true};if(a.xint>0)t.xint=a.xint;if(a.waive>0)t.waive=a.waive;return t}
 function payTotal(){const g=k=>parseFloat(($(k)||{}).value)||0,e=$('#pSum');if(!e)return;const s=g('#pInt')+g('#pPrin');e.textContent=s?'Total received: '+money(s):''}
-async function doPay(id){if(!need('loan'))return;
+async function doPay(id){if(!need('l_pay'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
   const d=dues(l,date),m=manualPay(d),E=t=>{$('#aErr').textContent=t};
   if(m){
@@ -2836,7 +2922,7 @@ async function doPay(id){if(!need('loan'))return;
   addTxn(l,{date,type:'payment',amount:amt,int:a.int,pen:a.pen,prin:a.prin,acc:accOf(),note:a.prin>0?'Part payment':'Interest payment'});
   save();toast('Payment recorded');viewLoan(id,date);offerReceipt(l,l.txns.at(-1));
 }
-async function doTopup(id){if(!need('loan'))return;
+async function doTopup(id){if(!need('l_topup'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
   const amt=r2(parseFloat($('#tAmt').value)||0);
   if(amt<=0){$('#aErr').textContent='Enter the top-up amount.';return}
@@ -2845,7 +2931,7 @@ async function doTopup(id){if(!need('loan'))return;
   addTxn(l,{date,type:'topup',amount:amt,int:0,pen:0,prin:0,acc:accOf(),note:'Additional amount lent'});
   save();toast('Top-up added');viewLoan(id,date);offerReceipt(l,l.txns.at(-1));
 }
-async function doRenew(id){if(!need('loan'))return;
+async function doRenew(id){if(!need('l_renew'))return;
   // Renewal = the old loan is closed (interest collected) and a new loan with a new number is opened for the
   // remaining principal, with the same gold, packet, photos, rates and tenure. No cash moves for the principal carried over.
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
@@ -2870,7 +2956,7 @@ async function doRenew(id){if(!need('loan'))return;
   s.nextNo=n+1;addDoc('loans',nl);save();
   toast(`${l.no} closed · new loan ${no} opened`);closeModal();refresh();printTicket(nid);
 }
-async function doClose(id){if(!need('loan'))return;
+async function doClose(id){if(!need('l_close'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
   if(l.rp){$('#aErr').textContent='This gold is repledged. Release it on the Repledge page first.';return}
   const d=dues(l,date),acc=accOf(),m0=manualPay(d);
@@ -2887,12 +2973,12 @@ async function doClose(id){if(!need('loan'))return;
   pushMove(l,date,'Released to customer','Loan closed');
   save();toast('Loan closed');viewLoan(id,date);offerReceipt(l,l.txns.at(-1));
 }
-async function markAuction(id){if(!need('auction'))return;
+async function markAuction(id){if(!need('au_mark'))return;
   const l=getLoan(id);
   if(!isAuctionDue(l)&&!await ask(`This loan is only ${days(l.maturity,today())} days past maturity (policy: ${db.settings.auctionDays} days). Mark for auction anyway?`,'Mark for auction'))return;
   l.status='auction';l.auctionMarked=today();save();toast('Marked for auction');viewLoan(id);
 }
-async function doAuction(id){if(!need('auction'))return;
+async function doAuction(id){if(!need('au_sale'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
   if(l.rp){$('#aErr').textContent='This gold is repledged. Release it on the Repledge page first.';return}
   const amt=r2(parseFloat($('#aAmt').value)||0);if(amt<=0){$('#aErr').textContent='Enter the sale amount.';return}
@@ -3248,8 +3334,8 @@ function rpCalc(r,d){
 
 /* ============ ACCOUNTS PAGE ============ */
 function accounts(){
-  if(can('accounts')&&boot==='ready'&&ensureAP()){syncAPOpen();save()}
-  const full=can('v_accounts')||can('accounts'),tabs=[...(full?[['chart','Chart of accounts'],['vouch','Vouchers'],['parties','Parties (payable)'],['prepaid','Prepaid expenses'],['fa','Fixed assets']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])];
+  if(canAny(...AC_EDIT)&&boot==='ready'&&ensureAP()){syncAPOpen();save()}
+  const sees=(v,e)=>can(v)||can(e),full=canAny(...AC_VIEW,...AC_EDIT),tabs=[...(sees('va_chart','ac_chart')?[['chart','Chart of accounts']]:[]),...(sees('va_vch','ac_vch')?[['vouch','Vouchers']]:[]),...(sees('va_party','ac_party')?[['parties','Parties (payable)']]:[]),...(sees('va_prepaid','ac_prepaid')?[['prepaid','Prepaid expenses']]:[]),...(sees('va_fa','ac_fa')?[['fa','Fixed assets']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])];
   if(!tabs.length)return'<div class="warn">Your login cannot open this page. Ask an administrator.</div>';
   const t=tabs.some(x=>x[0]===state.acTab)?state.acTab:tabs[0][0];
   const B=(k,l)=>`<button class="${t===k?'':'sec'}" onclick="state.acTab='${k}';refresh()">${l}</button>`;
@@ -3264,11 +3350,11 @@ function chartHTML(){
    rows.map(a=>{const b=bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td>${esc(a.name)}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> <button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
   <small style="color:var(--mut)">Opening balances are amounts before you started using this software: enter them on the normal side (debit for assets and expenses, credit for the others). Loan principal and interest receivable come from the loan records, so leave those at zero.</small>`;
 }
-function addBankAcct(){if(!need('accounts'))return;
+function addBankAcct(){if(!need('ac_chart'))return;
   const n=accts().filter(a=>a.kind==='bank').length+1,code=String(1010+n-1);
   editAcct(null,{code,name:'Bank Account '+n,type:'asset',kind:'bank'});
 }
-function editAcct(id,preset){if(!need('accounts'))return;
+function editAcct(id,preset){if(!need('ac_chart'))return;
   const a=id?(maps.accounts.get(id)||accts().find(x=>x.id===id)):Object.assign({code:'',name:'',type:'expense',kind:'',open:0,active:true},preset||{});
   openModal(`<h2>${id?'Edit':'Add'} account</h2><div class="row">
   <div><label for="acCode">Code</label><input id="acCode" value="${esc(a.code)}"></div><div><label for="acName">Account name *</label><input id="acName" value="${esc(a.name)}"></div>
@@ -3278,7 +3364,7 @@ function editAcct(id,preset){if(!need('accounts'))return;
   <div><label for="acAct">Status</label><select id="acAct" ${a.sys?'disabled':''}><option value="1">Active</option><option value="0" ${a.active===false?'selected':''}>Inactive</option></select></div></div>
   <div id="acErr" class="err"></div><div class="tools"><button onclick="saveAcct('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-async function saveAcct(id){if(!need('accounts'))return;
+async function saveAcct(id){if(!need('ac_chart'))return;
   const e=m=>{$('#acErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database. Try again in a moment.');
   const code=$('#acCode').value.trim(),name=$('#acName').value.trim();if(!name)return e('Enter the account name.');
@@ -3304,7 +3390,7 @@ function allVouchers(){ // manual vouchers plus every loan and repledge entry, n
   const td=today();db.prepaids.forEach(q=>{V.push({k:'pp',id:q.id,date:q.paid,no:'PP',type:'Prepaid payment',acc:esc(accName(PP))+' Dr<br>'+esc(q.src===AP?accName(AP)+' — '+partyName(q.p):accName(q.src))+' Cr',txt:q.name,narr:q.name,amt:+q.amount||0});ppSchedule(q).forEach((x,k,arr)=>{if(x.date<=td)V.push({k:'pp',id:q.id,date:x.date,no:'PP',type:'Prepaid to expense',acc:esc(accName(q.exp))+' Dr<br>'+esc(accName(PP))+' Cr',txt:q.name,narr:`${q.name}: month ${k+1} of ${arr.length}`,amt:x.amt})})});
   const td2=today(),AL=ls=>ls.map(x=>esc(accName(x.a))+(x.dr?' Dr':' Cr')).join('<br>'),AM=ls=>r2(ls.reduce((s,x)=>s+(+x.dr||0),0));
   for(const e of faEntries())if(e.date<=td2){const id=e.k.split(':')[1];V.push({k:'fa',id,date:e.date,no:e.ref||'FA',type:e.k.startsWith('fad:')?'Depreciation':e.k.startsWith('fax:')?'Asset sale / write-off':'Fixed asset',acc:AL(e.lines),txt:e.narr,narr:e.narr,amt:AM(e.lines),att:(maps.fixedassets.get(id)||{}).att})}
-  if(can('payroll'))for(const e of hrEntries()){const id=e.k.slice(e.k.indexOf(':')+1);V.push({k:'hr',id,date:e.date,no:e.ref,type:e.ref==='SAL'?'Salary':'Staff advance',acc:AL(e.lines),txt:e.narr,narr:e.narr,amt:AM(e.lines)})}
+  if(can('hr_pay'))for(const e of hrEntries()){const id=e.k.slice(e.k.indexOf(':')+1);V.push({k:'hr',id,date:e.date,no:e.ref,type:e.ref==='SAL'?'Salary':'Staff advance',acc:AL(e.lines),txt:e.narr,narr:e.narr,amt:AM(e.lines)})}
   return V.sort((a,b)=>b.date.localeCompare(a.date)||String(b.no).localeCompare(a.no));
 }
 function vouchHTML(){
@@ -3323,7 +3409,7 @@ function vouchTable(){
 }
 function editEntry(k,id,tid){if(k==='pp')return editPrepaid(id);if(k==='fa')return editFA(id);if(k==='hr'){state.hrTab=id.length===7?'pay':'adv';if(id.length===7)state.payM=id;location.hash='hr';return route()}if(k==='m'){const v=maps.vouchers.get(id);if(v)newVoucher(v.type,id)}else if(k==='l')editLoanTxn(id,tid);else editRpTxn(id,tid)}
 const isCBAcc=id=>{const a=accts().find(y=>y.id===id);return!!a&&(a.kind==='cash'||a.kind==='bank')};
-function newVoucher(type,id){if(!need('accounts'))return;
+function newVoucher(type,id){if(!need('ac_vch'))return;
   const v=id?maps.vouchers.get(id):null;if(id&&!v)return;
   const L=v?(v.lines||[]):[],nonCB=a=>!(a.kind==='cash'||a.kind==='bank');
   if(v&&type!=='journal'&&L.length!==2)type='journal';
@@ -3351,7 +3437,7 @@ function newVoucher(type,id){if(!need('accounts'))return;
   openModal(`<h2>${v?'Edit':'New'} ${esc(VT[type][1])} voucher${v?' '+esc(v.no):''}</h2><div class="row"><div><label for="vDate">Date</label><input id="vDate" type="date" value="${v?v.date:today()}"></div><div style="grid-column:span 2"><label for="vNarr">Narration</label><input id="vNarr" value="${esc(v?v.narr||'':'')}"></div></div>${body}
   ${attBox(v&&v.att)}<div id="vErr" class="err"></div><div class="tools"><button onclick="saveVoucher('${type}','${v?esc(v.id):''}')">${v?'Save changes':'Save voucher'}</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-async function saveVoucher(type,id){if(!need('accounts'))return;
+async function saveVoucher(type,id){if(!need('ac_vch'))return;
   const e=m=>{$('#vErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database. Try again in a moment.');
   const date=$('#vDate').value||today(),narr=$('#vNarr').value.trim();let lines=[];{const ov=id&&maps.vouchers.get(id),gd=ov&&ov.date<date?ov.date:date;if(!await lockGuard(gd,'voucher'+(ov?' '+ov.no:'')))return}
@@ -3378,7 +3464,7 @@ function undoGroup(l){ // an auction is undone together with its surplus and wri
   if(['auction','surplus','writeoff'].includes(last.type)){let i=T.length-1;while(i>0&&T[i].type!=='auction')i--;return T.slice(i)}
   return[last];
 }
-function editLoanTxn(lid,tid){if(!need('editloan'))return;
+function editLoanTxn(lid,tid){if(!need('l_txn'))return;
   const l=getLoan(lid),t=l&&l.txns.find(x=>x.id===tid);if(!t)return;
   const g=undoGroup(l),canUndo=g.includes(t)&&g[0].type!=='issue'&&!l.rp;
   openModal(`<h2>Edit entry · ${esc(l.no)} ${esc(t.type)}</h2>
@@ -3387,7 +3473,7 @@ function editLoanTxn(lid,tid){if(!need('editloan'))return;
   <div class="tools"><button onclick="saveLoanTxn('${esc(lid)}','${esc(tid)}')">Save changes</button>${canUndo?`<button class="red" onclick="undoLoanTxn('${esc(lid)}')">Undo ${g.length>1?'these '+g.length+' entries':'this entry'}</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>
   <small style="color:var(--mut)">${canUndo?'To change the date or amount, undo the entry and record it again on the loan. The balance and interest are recalculated as they were before it.':'The date and amount drive the loan calculation, so only the latest entry on a loan can be undone'+(l.rp?', and not while its gold is repledged':'')+'. The first entry (the loan itself) cannot be undone.'}</small>`);
 }
-async function saveLoanTxn(lid,tid){if(!need('editloan'))return;
+async function saveLoanTxn(lid,tid){if(!need('l_txn'))return;
   const l=getLoan(lid),t=l&&l.txns.find(x=>x.id===tid);if(!t)return;
   if($('#etAcc')&&$('#etAcc').value!==(t.acc||SA('cash'))&&!await lockGuard(t.date,'ledger of a loan entry'))return;
   if(boot!=='ready'||unconfirmed){toast('Still connecting to the database.');return}
@@ -3401,7 +3487,7 @@ function rebuildLoan(l,wasAuction){
   l.renewals=l.txns.filter(t=>t.type==='renew').length;
   if(x.status==='active'){l.status=wasAuction||l.status==='auction'?'auction':'active';delete l.closedDate;delete l.auction}else l.status=x.status;
 }
-async function undoLoanTxn(lid){if(!need('editloan'))return;
+async function undoLoanTxn(lid){if(!need('l_txn'))return;
   const l=getLoan(lid),g=undoGroup(l);if(!g.length||g[0].type==='issue'||l.rp)return;
   if(boot!=='ready'||unconfirmed){toast('Still connecting to the database.');return}
   if(!await lockGuard(g[0].date,'undo on loan '+l.no))return;
@@ -3415,7 +3501,7 @@ async function undoLoanTxn(lid){if(!need('editloan'))return;
   rebuildLoan(l,types.includes('auction'));
   save();closeModal();toast('Entry undone');refresh();
 }
-function editRpTxn(rid,tid){if(!need('repledge'))return;
+function editRpTxn(rid,tid){if(!need('rp_edit'))return;
   const r=maps.repledges.get(rid),t=r&&(r.txns||[]).find(x=>x.id===tid);if(!t)return;
   const i=r.txns.indexOf(t),canUndo=r.status==='active'&&i===r.txns.length-1&&i>0;
   openModal(`<h2>Edit repledge entry · ${esc(r.lender)}</h2>
@@ -3424,20 +3510,20 @@ function editRpTxn(rid,tid){if(!need('repledge'))return;
   <div class="tools"><button onclick="saveRpTxn('${esc(rid)}','${esc(tid)}')">Save changes</button>${canUndo?`<button class="red" onclick="undoRpTxn('${esc(rid)}')">Undo this entry</button>`:''}<button class="sec" onclick="closeModal()">Cancel</button></div>
   <small style="color:var(--mut)">${canUndo?'To change the date or amount, undo the entry and record it again on the Repledge page.':'Only the latest entry of an active repledge can be undone. The first entry (funds received) cannot.'}</small>`);
 }
-async function saveRpTxn(rid,tid){if(!need('repledge'))return;
+async function saveRpTxn(rid,tid){if(!need('rp_edit'))return;
   const r=maps.repledges.get(rid),t=r&&(r.txns||[]).find(x=>x.id===tid);if(!t)return;
   if($('#erAcc').value!==(t.acc||SA('cash'))&&!await lockGuard(t.date,'ledger of a repledge entry'))return;
   if(boot!=='ready'||unconfirmed){toast('Still connecting to the database.');return}
   t.acc=$('#erAcc').value;t.note=$('#erNote').value.trim();seedChart();save();closeModal();toast('Entry updated');refresh();
 }
-async function undoRpTxn(rid){if(!need('repledge'))return;
+async function undoRpTxn(rid){if(!need('rp_edit'))return;
   const r=maps.repledges.get(rid);if(!r||r.status!=='active'||(r.txns||[]).length<2)return;
   const t=r.txns[r.txns.length-1];
   if(!await lockGuard(t.date,'undo on repledge'))return;
   if(!await ask(`Undo ${t.type} of ${money(t.amount)} dated ${dmy(t.date)} on the ${r.lender} repledge?`,'Undo'))return;
   r.txns.pop();save();closeModal();toast('Entry undone');refresh();
 }
-async function delVoucher(id){if(!need('accounts'))return;const v=maps.vouchers.get(id);if(v&&!await lockGuard(v.date,'delete voucher '+v.no))return;if(v&&await ask('Delete voucher '+v.no+'? Its entries are removed from the books.','Delete')){delDoc('vouchers',id);refresh()}}
+async function delVoucher(id){if(!need('ac_vch'))return;const v=maps.vouchers.get(id);if(v&&!await lockGuard(v.date,'delete voucher '+v.no))return;if(v&&await ask('Delete voucher '+v.no+'? Its entries are removed from the books.','Delete')){delDoc('vouchers',id);refresh()}}
 function printVoucher(id){
   const v=maps.vouchers.get(id);if(!v)return;const tot=(v.lines||[]).reduce((s,x)=>s+(+x.dr||0),0);
   showDoc(`${head()}<h3>${esc((VT[v.type]||['','Voucher'])[1].toUpperCase())} VOUCHER</h3><p>No: <b>${esc(v.no)}</b> &nbsp; Date: ${dmy(v.date)}</p>
@@ -3484,7 +3570,7 @@ function stockMoves(){
   return`<div class="card tw"><table><thead><tr><th>Date</th><th>Packet</th><th>Loan</th><th>Customer</th><th>From</th><th>To</th><th class="n">Net g</th><th>Note</th></tr></thead><tbody>${
   M.slice(0,500).map(m=>{const c=getCust(m.l.custId)||{};return`<tr><td>${dmy(m.d)}</td><td>${esc((m.l.packet||{}).no||'')}</td><td>${esc(m.l.no)}</td><td>${esc(c.name)}</td><td>${esc(m.from)}</td><td>${esc(m.to)}</td><td class="n">${fmt(m.l.netWt)}</td><td>${esc(m.note)}</td></tr>`}).join('')||'<tr><td colspan="8" style="color:var(--mut)">No movements yet. Movements are recorded when gold comes in, changes location, is repledged, or is released.</td></tr>'}</tbody></table></div>`;
 }
-function editPacket(id){if(!need('stock'))return;
+function editPacket(id){if(!need('st_move'))return;
   const l=getLoan(id);if(!l)return;const p=l.packet||{};
   openModal(`<h2>Packet for ${esc(l.no)}</h2><div class="row">
   <div><label for="pkNo">Packet number</label><input id="pkNo" value="${esc(p.no||nextPacketNo())}"></div>
@@ -3494,7 +3580,7 @@ function editPacket(id){if(!need('stock'))return;
   ${l.rp?'<small style="color:var(--mut)">Location is managed by the repledge while the gold is with the lender.</small>':''}
   <div id="pkErr" class="err"></div><div class="tools"><button onclick="savePacket('${esc(l.id)}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-function savePacket(id){if(!need('stock'))return;
+function savePacket(id){if(!need('st_move'))return;
   const l=getLoan(id),no=$('#pkNo').value.trim(),loc=$('#pkLoc').value,ver=$('#pkVer').value;
   if(boot!=='ready'||unconfirmed){$('#pkErr').textContent='Still connecting to the database.';return}
   if(no&&db.loans.some(x=>x.id!==id&&live(x)&&x.packet&&x.packet.no===no)){$('#pkErr').textContent='Packet '+no+' is used by another active loan.';return}
@@ -3503,8 +3589,8 @@ function savePacket(id){if(!need('stock'))return;
   l.packet=Object.assign({},l.packet||{},{no,ver,note:$('#pkNote').value.trim(),verOn:ver!==(p.ver||'pending')||ver==='verified'&&!p.verOn?today():(p.verOn||'')});
   save();closeModal();toast('Packet saved');refresh();
 }
-function quickVerify(id){if(!need('stock'))return;const l=getLoan(id);l.packet=Object.assign({no:'',loc:''},l.packet||{},{ver:'verified',verOn:today()});save();$('#stBody').innerHTML=stockTable()}
-async function startVerification(){if(!need('stock'))return;
+function quickVerify(id){if(!need('st_verify'))return;const l=getLoan(id);l.packet=Object.assign({no:'',loc:''},l.packet||{},{ver:'verified',verOn:today()});save();$('#stBody').innerHTML=stockTable()}
+async function startVerification(){if(!need('st_verify'))return;
   const all=db.loans.filter(live);
   if(!await ask(`Start a new physical verification? All ${all.length} packets in custody are set to "Pending" so each can be checked again.`,'Start'))return;
   all.forEach(l=>{l.packet=Object.assign({no:'',loc:''},l.packet||{},{ver:'pending'})});db.settings.lastVerified=today();save();refresh();
@@ -3522,7 +3608,7 @@ function repledge(){
   R.map(r=>{const c=rpCalc(r,td);return`<tr class="click" onclick="viewRepledge('${esc(r.id)}')"><td><b>${esc(r.lender)}</b></td><td>${esc(r.ref||'')}</td><td>${dmy(r.date)}</td><td>${dmy(r.maturity)}</td><td class="n">${(r.loanIds||[]).length}</td><td class="n">${fmt(c.prin)}</td><td class="n">${r.rate}%</td><td class="n">${fmt(c.payable)}</td><td>${r.status==='active'?'<span class="b active">Active</span>':'<span class="b closed">Closed</span>'}</td><td><button class="sec sm">Open</button></td></tr>`}).join('')||'<tr><td colspan="10" style="color:var(--mut)">No repledges yet.</td></tr>'}</tbody></table></div>`;
 }
 function rpCandidates(){return db.loans.filter(l=>l.status==='active'&&!l.rp)}
-function newRepledge(){if(!need('repledge'))return;
+function newRepledge(){if(!need('rp_new'))return;
   const C=rpCandidates();
   openModal(`<h2>New repledge</h2><div class="row">
   <div><label for="rLender">Lender (bank / financier) *</label><input id="rLender"></div><div><label for="rRef">Their reference / account no</label><input id="rRef"></div>
@@ -3539,7 +3625,7 @@ function rpFilter(){const q=$('#rQ').value.toLowerCase();document.querySelectorA
 function rpSel(){return[...document.querySelectorAll('.rChk:checked')].map(x=>getLoan(x.value)).filter(Boolean)}
 function rpSum(){const S=rpSel(),nw=S.reduce((s,l)=>s+l.netWt,0),v=S.reduce((s,l)=>s+mktValue(l),0),p=S.reduce((s,l)=>s+l.principal,0),a=parseFloat($('#rAmt').value)||0;
   $('#rSum').innerHTML=`<div><span>Packets</span><b>${S.length}</b></div><div><span>Net gold</span><b>${fmt(nw)} g</b></div><div><span>Market value</span><b>${money(v)}</b></div><div><span>Customer loan principal</span><b>${money(p)}</b></div>${a&&v?`<div><span>Borrowing as % of gold value</span><b>${fmt(a/v*100)}%</b></div>`:''}`}
-async function saveRepledge(){if(!need('repledge'))return;
+async function saveRepledge(){if(!need('rp_new'))return;
   const e=m=>{$('#rErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database.');
   const lender=$('#rLender').value.trim(),amt=r2(parseFloat($('#rAmt').value)||0),S=rpSel(),date=$('#rDate').value||today();
@@ -3568,7 +3654,7 @@ function viewRepledge(id,asOf){
   <h3>Transactions</h3><div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th>Cash / bank</th><th>Note</th><th></th></tr></thead><tbody>${(r.txns||[]).map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td>${esc(accName(t.acc))}</td><td>${esc(t.note||'')}</td><td><button class="sec sm" onclick="editRpTxn('${I}','${esc(t.id)}')">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
 }
 function rpLast(r){return(r.txns||[]).reduce((m,t)=>t.date>m?t.date:m,r.date)}
-async function rpTxn(id,type){if(!need('repledge'))return;
+async function rpTxn(id,type){if(!need('rp_pay'))return;
   const r=maps.repledges.get(id),date=$('#rpAsOf').value||today(),amt=r2(parseFloat($('#rpAmt').value)||0),e=m=>{$('#rpErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database.');
   if(amt<=0)return e('Enter the amount.');if(date<rpLast(r))return e('Date cannot be earlier than the last entry ('+dmy(rpLast(r))+').');if(!await lockGuard(date,'repledge entry'))return;
@@ -3577,7 +3663,7 @@ async function rpTxn(id,type){if(!need('repledge'))return;
   r.txns.push({id:uid(),date,type,amount:amt,acc:$('#rpAcc').value,note:{interest:'Interest paid',repay:'Principal repaid',disburse:'Additional funds received'}[type]});
   save();toast('Saved');viewRepledge(id,date);
 }
-async function rpClose(id){if(!need('repledge'))return;
+async function rpClose(id){if(!need('rp_release'))return;
   const r=maps.repledges.get(id),date=$('#rpAsOf').value||today(),acc=$('#rpAcc').value,e=m=>{$('#rpErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database.');
   if(date<rpLast(r))return e('Date cannot be earlier than the last entry ('+dmy(rpLast(r))+').');
@@ -3617,10 +3703,6 @@ function saveScheme(id){if(!need('admin'))return;
 }
 
 /* ============ REPORTS ============ */
-const REPORTS=[
- ['portfolio','Loan portfolio summary','mgmt','period'],['income','Interest income','mgmt','period'],['aging','Overdue & maturity (aging)','mgmt','asof'],
- ['gold','Gold inventory & security','mgmt','none'],['custperf','Customer performance','mgmt','period'],['ltv','Loan to value (LTV)','mgmt','none'],['funding','Repledging / funding','mgmt','asof'],
- ['tb','Trial balance','fin','asof'],['pl','Profit & loss','fin','period'],['bs','Balance sheet','fin','asof'],['cashflow','Cash flow statement','fin','period'],['ledger','Ledger account','fin','period'],['cashbook','Cash / bank book','fin','period'],['daybook','Day book','fin','period']];
 let curExport=null;
 const setExp=(name,rows)=>{curExport={name,rows}};
 function exportRep(){if(curExport)download(curExport.name+'.csv',csv(curExport.rows))}
@@ -3658,9 +3740,10 @@ const pct=v=>v==null?'—':fmt(v)+'%';
 function reports(){
   const t=today();
   if(!state.from)state.from=monthStart(t);if(!state.to)state.to=t;if(!state.asof)state.asof=t;
-  if(!REPORTS.find(r=>r[0]===state.rep))state.rep='portfolio';
-  const R=REPORTS.find(r=>r[0]===state.rep);
-  const grp=(g,l)=>`<div style="margin-bottom:6px"><b style="font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em">${l}</b><div class="tools" style="margin-top:4px">${REPORTS.filter(r=>r[2]===g).map(r=>`<button class="sm ${r[0]===state.rep?'':'sec'}" onclick="state.rep='${r[0]}';refresh()">${r[1]}</button>`).join('')}</div></div>`;
+  const RP=REPORTS.filter(r=>can('r_'+r[0]));if(!RP.length)return'<div class="warn">Your login cannot open any report. Ask an administrator.</div>';
+  if(!RP.find(r=>r[0]===state.rep))state.rep=RP[0][0];
+  const R=RP.find(r=>r[0]===state.rep);
+  const grp=(g,l)=>!RP.some(r=>r[2]===g)?'':`<div style="margin-bottom:6px"><b style="font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em">${l}</b><div class="tools" style="margin-top:4px">${RP.filter(r=>r[2]===g).map(r=>`<button class="sm ${r[0]===state.rep?'':'sec'}" onclick="state.rep='${r[0]}';refresh()">${r[1]}</button>`).join('')}</div></div>`;
   let par='';
   if(R[3]==='period'){
     const pk=state.preset||'tm';
@@ -3920,7 +4003,7 @@ function loadXLSX(){ // the spreadsheet library loads only when someone exports:
     xlsxP=null;throw new Error('load');
   })());
 }
-async function exportExcel(){if(!need('export'))return;
+async function exportExcel(){if(!need('x_excel'))return;
   if(!dlNS){toast('Downloads are not available in this view');return}
   toast('Preparing the Excel file…');
   let X;try{X=await loadXLSX()}catch(e){toast('Could not load the Excel tool. Check your internet connection and try again.');return}
@@ -3937,8 +4020,8 @@ async function exportExcel(){if(!need('export'))return;
   add('Parties',[['Party','Phone','GSTIN / PAN','Address','Opening payable','Bills','Paid','Balance payable today'],...db.parties.map(p=>{const b=partyBal(p.id);return[p.name,p.phone||'',p.gstin||'',p.addr||'',b.open,b.bills,b.paid,b.bal]})]);
   add('Prepaid expenses',[['Description','Expense account','Paid on','Amount','First month','Months','Per month','Charged so far','Still prepaid today'],...db.prepaids.map(q=>{const s=ppStatus(q,td);return[q.name,accName(q.exp),q.paid,+q.amount||0,q.start,s.n,s.each,s.alloc,s.left]})]);
   add('Fixed assets',[['Code','Asset','Category','Location','Bought','Cost','Method','Life (years)','Residual','Accumulated depreciation today','Book value today','Sold / written off'],...db.fixedassets.map(a=>{const s=faStatus(a,td);return[a.code,a.name,accName(a.cat),a.loc||'',a.date,+a.cost||0,a.method==='wdv'?'WDV '+faRate(a)+'%':'Straight line',+a.life||0,+a.residual||0,s.acc,s.bv,a.disp?a.disp.date:'']})]);
-  if(can('hr'))add('Employees',[['Code','Name','Designation','Department','Phone','Joined','Left','Aadhaar / ID','PAN','Bank','Account no','IFSC',...(can('payroll')?['Gross salary','Fixed deductions','Advance balance']:[])],...db.employees.map(e=>[e.code,e.name,e.desig||'',e.dept||'',e.phone||'',e.join,e.left||'',e.idno||'',e.pan||'',e.bank||'',e.bankAc||'',e.ifsc||'',...(can('payroll')?[empGross(e),sumAmt(e.ded),advBal(e.id)]:[])])]);
-  if(can('payroll'))add('Payroll',[['Month','Status','Paid on','Employee','Gross','Fixed deductions','Other deductions','Advance recovery','Net pay'],...db.payroll.flatMap(P=>P.lines.map(l=>[P.month,P.status,P.date||'',empName(l.emp),l.gross,l.fixed,+l.other||0,+l.adv||0,payNet(l)]))]);
+  if(can('hr_emp'))add('Employees',[['Code','Name','Designation','Department','Phone','Joined','Left','Aadhaar / ID','PAN','Bank','Account no','IFSC',...(can('hr_pay')?['Gross salary','Fixed deductions','Advance balance']:[])],...db.employees.map(e=>[e.code,e.name,e.desig||'',e.dept||'',e.phone||'',e.join,e.left||'',e.idno||'',e.pan||'',e.bank||'',e.bankAc||'',e.ifsc||'',...(can('hr_pay')?[empGross(e),sumAmt(e.ded),advBal(e.id)]:[])])]);
+  if(can('hr_pay'))add('Payroll',[['Month','Status','Paid on','Employee','Gross','Fixed deductions','Other deductions','Advance recovery','Net pay'],...db.payroll.flatMap(P=>P.lines.map(l=>[P.month,P.status,P.date||'',empName(l.emp),l.gross,l.fixed,+l.other||0,+l.adv||0,payNet(l)]))]);
   const B=balances(td);
   add('Chart of accounts',[['Code','Account','Type','Cash / bank','Opening balance','Balance today (Dr + / Cr −)'],...accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>[a.code,a.name,a.type,a.kind||'',+a.open||0,r2(B.get(a.id)||0)])]);
   add('Trial balance',[['Code','Account','Debit','Credit'],...accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>{const b=r2(B.get(a.id)||0);return b?[a.code,a.name,b>0?b:'',b<0?-b:'']:null}).filter(Boolean)]);
@@ -3974,6 +4057,7 @@ function setup(){
    <h3>Import from a backup file</h3>
    <p style="color:var(--mut);margin-top:0">Use this to bring in a backup file, for example from the Claude version or the first single-device version. Records are added or updated by their ID; nothing is deleted, so importing the same file twice is safe.</p>
    <input type="file" id="imp" accept=".json" onchange="importBackup(this.files[0]);this.value=''"><div id="impMsg" style="margin-top:8px"></div></div>
+  <div class="card" id="installCard">${installCardInner()}</div>
   <div class="card"><h3 style="margin-top:0">App version</h3><p style="margin:0">You are using the version of <b>${esc(APP_BUILD)}</b>.${WEB?` <button class="sec sm" onclick="checkUpdate().then(()=>toast(newBuild?'A newer version is available':'This is the latest version'))">Check for a newer version</button>`:''}</p></div>
   <div class="card"><h3 style="margin-top:0">Using on other computers</h3><p style="color:var(--mut);margin:0">Several computers can use the same data at the same time. On each one, open this app file in Chrome or Edge and choose the shared folder <b>OneDrive › ${esc(SHARED.name)}</b> (the app shows staff the steps). Each computer takes in the others' changes every few seconds and combines its own changes with theirs when it saves. If two computers change the same loan, or give out the same loan number, at the same moment, the app sorts it out and shows a notice at the top of the screen.</p></div>`;
 }
@@ -3986,7 +4070,7 @@ function saveSettings(){if(!need('admin'))return;
   if(s.ltv>100)s.ltv=100;s.tenure=Math.max(1,Math.round(s.tenure));s.nextNo=Math.max(1,Math.round(s.nextNo));
   save();toast('Settings saved');route();
 }
-async function exportBackup(withPhotos){if(!need('export'))return;
+async function exportBackup(withPhotos){if(!need('x_backup'))return;
   const out={version:3,settings:db.settings};COLS.forEach(c=>out[c]=db[c]);
   if(withPhotos){
     const ids=new Set();db.customers.forEach(c=>{if(c.photo)ids.add(c.photo);docIds(c).forEach(p=>ids.add(p))});db.loans.forEach(l=>(l.photos||[]).forEach(p=>ids.add(p)));
