@@ -26,3 +26,13 @@ To give a customer a new PIN (forgotten PIN): **Customers > App PIN > Make a new
 
 - $0 a month, 500 MB database (enough for many thousands of customers), up to 2 free projects.
 - A free project is paused after a week with too little activity. The office app updates it every time it is open, so this should not happen while the office uses the app daily. If it is paused, open the project on supabase.com and restore it; the data is kept.
+
+## UPI payments from customers (added later)
+
+1. In Supabase, open **SQL Editor > New query**, paste all of `setup/customer-app.sql` again and press **Run**. Running it again is safe: it adds the payments table and keeps your customers, PINs and office sync key. (It shows "already set up" instead of a new key.)
+2. In Gold Loan Manager, **Settings > Customer app**: fill in **Business UPI ID** (like `name@bank`) and the name, then **Save and test**.
+3. Give the **Customer app: record or reject UPI payments** tick (Users > Edit user) to whoever checks the bank. Administrators have it already.
+
+Customers then see **Pay with UPI** on each open loan. It opens their UPI app with the amount filled in; after paying they enter the 12-digit UTR. The Dashboard lists each report. Check the UTR in the bank, press **Record** (the loan opens with the amount and bank ledger filled in; press **Receive payment** or **Close loan**), or **Reject** with a reason the customer sees. Nothing is added to a loan by itself.
+
+A business (merchant) UPI ID works best: some UPI apps refuse a ready-filled amount sent to a personal UPI ID. On iPhones the button may not open a UPI app; customers can copy the UPI ID shown and pay in any UPI app.

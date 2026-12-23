@@ -152,6 +152,63 @@ end $$;
 create or replace function public.portal_logout(token text) returns json language sql security definer set search_path = portal, extensions as $$
   delete from portal.sessions where token_hash = encode(extensions.digest(coalesce(token, ''), 'sha256'), 'hex'); select json_build_object('ok', true) $$;
 
+-- ===== UPI payments that customers report (added later; running this whole file again adds them) =====
+-- A customer pays by UPI in their own app, then enters the 12-digit UTR here. Nothing moves money: office staff
+-- check their bank and record the payment in the office app, which marks the report approved (or rejected).
+create table if not exists portal.payments (
+  id uuid primary key default gen_random_uuid(), cust_id text not null, loan_no text not null, amount numeric(12,2) not null,
+  utr text not null unique, status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  created_at timestamptz not null default now(), decided_at timestamptz, note text not null default '');
+create index if not exists payments_status on portal.payments (status, created_at);
+alter table portal.payments enable row level security;
+revoke all on portal.payments from public, anon, authenticated;
+
+create or replace function public.portal_pay_submit(token text, loan text, amt numeric, ref text) returns json language plpgsql security definer set search_path = portal, extensions as $$
+declare v_id text := portal.session_cust(token); c portal.customers; l jsonb; n int;
+begin
+  if v_id is null then return json_build_object('ok', false, 'error', 'session'); end if;
+  ref := regexp_replace(coalesce(ref, ''), '\s', '', 'g');
+  if ref !~ '^[0-9]{12}$' then return json_build_object('ok', false, 'error', 'utr'); end if;
+  select * into c from portal.customers where cust_id = v_id;
+  if c.must_change then return json_build_object('ok', false, 'error', 'session'); end if;
+  select x into l from jsonb_array_elements(coalesce(c.summary -> 'loans', '[]'::jsonb)) x where x ->> 'no' = loan and x ->> 'status' <> 'closed' limit 1;
+  if l is null then return json_build_object('ok', false, 'error', 'loan'); end if;
+  if amt is null or amt <= 0 or amt > coalesce((l ->> 'total')::numeric, 0) + 1 then return json_build_object('ok', false, 'error', 'amount'); end if;
+  select count(*) into n from portal.payments p where p.cust_id = v_id and p.status = 'pending';
+  if n >= 10 then return json_build_object('ok', false, 'error', 'many'); end if;
+  begin
+    insert into portal.payments (cust_id, loan_no, amount, utr) values (v_id, loan, round(amt, 2), ref);
+  exception when unique_violation then return json_build_object('ok', false, 'error', 'dup'); end;
+  return json_build_object('ok', true);
+end $$;
+
+create or replace function public.portal_pay_list(token text) returns json language plpgsql security definer set search_path = portal, extensions as $$
+declare v_id text := portal.session_cust(token);
+begin
+  if v_id is null then return json_build_object('ok', false, 'error', 'session'); end if;
+  return json_build_object('ok', true, 'payments', (select coalesce(json_agg(json_build_object('loan', p.loan_no, 'amount', p.amount, 'utr', p.utr, 'status', p.status, 'at', p.created_at, 'note', p.note) order by p.created_at desc), '[]'::json)
+    from (select * from portal.payments where cust_id = v_id order by created_at desc limit 30) p));
+end $$;
+
+create or replace function public.office_pay_list(k text) returns json language plpgsql security definer set search_path = portal, extensions as $$
+begin
+  if not portal.office_ok(k) then return json_build_object('ok', false, 'error', 'key'); end if;
+  return json_build_object('ok', true, 'payments', (select coalesce(json_agg(json_build_object('id', p.id, 'cust_id', p.cust_id, 'name', c.name, 'phone', c.phone, 'loan', p.loan_no, 'amount', p.amount, 'utr', p.utr, 'at', p.created_at) order by p.created_at), '[]'::json)
+    from portal.payments p left join portal.customers c on c.cust_id = p.cust_id where p.status = 'pending'));
+end $$;
+
+create or replace function public.office_pay_decide(k text, pay uuid, decision text, why text) returns json language plpgsql security definer set search_path = portal, extensions as $$
+begin
+  if not portal.office_ok(k) then return json_build_object('ok', false, 'error', 'key'); end if;
+  if decision not in ('approved', 'rejected') then return json_build_object('ok', false, 'error', 'decision'); end if;
+  update portal.payments set status = decision, decided_at = now(), note = left(coalesce(why, ''), 200) where id = pay and status = 'pending';
+  if not found then return json_build_object('ok', false, 'error', 'gone'); end if;
+  return json_build_object('ok', true);
+end $$;
+
+revoke all on function public.portal_pay_submit(text, text, numeric, text), public.portal_pay_list(text), public.office_pay_list(text), public.office_pay_decide(text, uuid, text, text) from public;
+grant execute on function public.portal_pay_submit(text, text, numeric, text), public.portal_pay_list(text), public.office_pay_list(text), public.office_pay_decide(text, uuid, text, text) to anon, authenticated;
+
 revoke all on function public.office_ping(text), public.office_sync(text, json), public.office_prune(text, json),
   public.portal_login(text, text), public.portal_me(text), public.portal_change_pin(text, text, text), public.portal_logout(text) from public;
 grant execute on function public.office_ping(text), public.office_sync(text, json), public.office_prune(text, json),

@@ -33,6 +33,8 @@ button.sec{background:transparent;color:var(--ink);border:1px solid var(--field-
 .b{font-size:12px;font-weight:600;border-radius:99px;padding:2px 9px;background:var(--gold-l);color:var(--gold-d);white-space:nowrap}.b.over{background:#fee2e2;color:#991b1b}.b.closed{background:var(--line);color:var(--mut)}
 .kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}.kv span{display:block;font-size:12px;color:var(--mut)}.kv b{font-variant-numeric:tabular-nums}
 .tot{background:var(--gold-l);border-radius:10px;padding:12px;margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px}.tot b{font-size:20px}
+.pay{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}.pay .opts{display:flex;gap:6px;flex-wrap:wrap}.pay .opts button{width:auto;margin-top:6px;padding:8px 12px;font-size:14px}.pay .opts button.on{background:var(--gold);color:#fff;border-color:var(--gold)}
+.st{font-size:12px;font-weight:600;border-radius:99px;padding:2px 8px}.st.pending{background:#fff7e0;color:#8a5a00}.st.approved{background:#dcfce7;color:#166534}.st.rejected{background:#fee2e2;color:#991b1b}
 .big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
 a{color:var(--gold-d)}
 </style>
@@ -123,7 +125,8 @@ function loanCard(l){
   ${open?`<div><span>Interest due</span><b>${money(l.interest)}</b></div><div><span>Penal interest</span><b>${money(l.penal)}</b></div>
   <div><span>Due date</span><b>${dmy(l.maturity)}</b></div><div><span>Rate</span><b>${esc(l.rate)}</b></div>`:`<div><span>Closed on</span><b>${dmy(l.closed)}</b></div>`}
   ${l.last?`<div style="grid-column:1/-1"><span>Last payment</span><b>${money(l.last.amount)}</b> on ${dmy(l.last.date)}</div>`:''}</div>
-  ${open?`<div class="tot"><span>To close today</span><b>${money(l.total)}</b></div>`:''}</div>`;
+  ${open?`<div class="tot"><span>To close today</span><b>${money(l.total)}</b></div>`:''}
+  ${open&&UPI?`<button class="sec" onclick="payOpen('${esc(l.no)}')">Pay with UPI · UPI വഴി അടയ്ക്കാം</button><div id="pay-${esc(l.no)}"></div>`:''}</div>`;
 }
 async function showLoans(note){
   const v=$('#view');
@@ -132,14 +135,64 @@ async function showLoans(note){
     if(!r.ok)return logout('Please log in again.');
     if(r.must_change){v.innerHTML=changeHTML();return}
     const s=r.summary||{},L=s.loans||[],open=L.filter(l=>l.status!=='closed'),total=open.reduce((t,l)=>t+(+l.total||0),0);
+    LOANS=L;UPI=s.upi&&s.upi.pa?s.upi:null;let P=[];if(UPI)try{const q=await rpc('portal_pay_list',{token:ls.get('my_tok')});if(q.ok)P=q.payments||[]}catch(e){}
     if(s.company)$('#hName').textContent=s.company;
     v.innerHTML=`${note?`<div class="card" style="border-color:var(--grn);color:var(--grn)">${esc(note)}</div>`:''}
     <div class="card"><div class="mut">Hello, ${esc(r.name)}</div><div style="margin-top:6px">${open.length} open loan${open.length===1?'':'s'}</div>
     ${open.length?`<div class="big">${money(total)}</div><div class="mut">to close all loans today, worked out on ${dmy(s.asof)}</div>`:''}</div>
     ${L.length?L.map(loanCard).join(''):'<div class="card mut">No loans to show.</div>'}
     <p class="mut">These figures are from the office records on ${dmy(s.asof)}. The amount you pay at the office is worked out on the day you pay.${s.phone?` Questions? Call <a href="tel:${esc(String(s.phone).replace(/[^\d+]/g,''))}">${esc(s.phone)}</a>.`:''}</p>
+    ${UPI?payListHTML(P,open):''}
     <div class="row"><button class="sec" onclick="v2change()">Change PIN</button><button class="sec" onclick="logout()">Log out</button></div>`;
   }catch(x){v.innerHTML=`<div class="card"><div class="err">${esc(x.message)}</div><button onclick="showLoans()">Try again</button></div>`}
+}
+let LOANS=[],UPI=null;
+const amtOf=(l,k)=>k==='int'?Math.round(((+l.interest||0)+(+l.penal||0))*100)/100:k==='all'?+l.total||0:0;
+function payOpen(no){
+  const l=LOANS.find(x=>x.no===no),box=document.getElementById('pay-'+no);if(!l||!box)return;
+  if(box.innerHTML){box.innerHTML='';return}
+  const intAmt=amtOf(l,'int');
+  box.innerHTML=`<div class="pay"><div class="mut">How much do you want to pay? · എത്ര അടയ്ക്കണം?</div>
+  <div class="opts">${intAmt>0?`<button class="sec" data-k="int" onclick="payPick('${esc(no)}','int')">Interest ${money(intAmt)}</button>`:''}<button class="sec" data-k="all" onclick="payPick('${esc(no)}','all')">Close loan ${money(l.total)}</button><button class="sec" data-k="other" onclick="payPick('${esc(no)}','other')">Other amount</button></div>
+  <label for="pa-${esc(no)}">Amount (₹)</label><input id="pa-${esc(no)}" type="number" inputmode="decimal" min="1" step="0.01">
+  <button onclick="payGo('${esc(no)}')">Open GPay / PhonePe / Paytm</button>
+  <p class="mut" style="margin:8px 0 0">Or pay in any UPI app to <b>${esc(UPI.pa)}</b> (${esc(UPI.pn||'')}) <a href="javascript:void 0" onclick="copyUpi()">copy UPI ID</a>.</p>
+  <label for="pu-${esc(no)}">After paying, enter the 12-digit UTR / UPI reference number · UTR നമ്പർ</label><input id="pu-${esc(no)}" inputmode="numeric" maxlength="16" placeholder="123456789012">
+  <div class="err" id="pe-${esc(no)}"></div><button onclick="paySubmit('${esc(no)}')">Send UTR to the office</button>
+  <p class="mut" style="margin:8px 0 0">The office checks the payment in its bank and then adds it to your loan. Until then it shows as waiting.</p></div>`;
+  payPick(no,intAmt>0?'int':'all');
+}
+function payPick(no,k){const l=LOANS.find(x=>x.no===no),i=document.getElementById('pa-'+no);if(!l||!i)return;document.getElementById('pay-'+no).querySelectorAll('.opts button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));if(k!=='other')i.value=amtOf(l,k).toFixed(2);else{i.value='';i.focus()}}
+function payGo(no){
+  const a=Math.round((parseFloat(document.getElementById('pa-'+no).value)||0)*100)/100,e=document.getElementById('pe-'+no);
+  if(a<=0)return e.textContent='Enter the amount.';e.textContent='';
+  const q=new URLSearchParams({pa:UPI.pa,pn:UPI.pn||'',am:a.toFixed(2),cu:'INR',tn:'Gold loan '+no});
+  location.href='upi://pay?'+q.toString().replace(/\+/g,'%20');
+}
+function copyUpi(){try{navigator.clipboard.writeText(UPI.pa).then(()=>alert('UPI ID copied'))}catch(e){prompt('UPI ID',UPI.pa)}}
+async function sendUtr(no,amount,utr,e){
+  if(busy)return false;
+  if(!LOANS.some(l=>l.no===no&&l.status!=='closed')){e.textContent='Choose one of your open loans.';return false}
+  if(!(amount>0)){e.textContent='Enter the amount you paid.';return false}
+  utr=String(utr||'').replace(/\s/g,'');if(!/^\d{12}$/.test(utr)){e.textContent='The UTR has 12 digits. You can see it in your UPI app under the payment.';return false}
+  busy=true;e.textContent='';
+  try{const r=await rpc('portal_pay_submit',{token:ls.get('my_tok'),loan:no,amt:amount,ref:utr});
+    if(!r.ok){if(r.error==='session'){logout('Please log in again.');return false}
+      e.textContent=r.error==='dup'?'This UTR has already been sent.':r.error==='amount'?'That amount is more than the amount to close this loan.':r.error==='many'?'You already have 10 payments waiting. Please wait for the office to check them.':r.error==='loan'?'This loan is not open.':'The UTR has 12 digits.';return false}
+    return true;
+  }catch(x){e.textContent=x.message;return false}finally{busy=false}
+}
+async function paySubmit(no){const e=document.getElementById('pe-'+no);if(await sendUtr(no,Math.round((parseFloat(document.getElementById('pa-'+no).value)||0)*100)/100,document.getElementById('pu-'+no).value,e))await showLoans('Your UTR is sent. The office will check it and add the payment to your loan.')}
+async function laterSubmit(){const e=$('#lpErr');if(await sendUtr($('#lpLoan').value,Math.round((parseFloat($('#lpAmt').value)||0)*100)/100,$('#lpUtr').value,e))await showLoans('Your UTR is sent. The office will check it and add the payment to your loan.')}
+function payListHTML(P,open){
+  const lab={pending:'Waiting for office',approved:'Added to loan',rejected:'Not accepted'};
+  return`<div class="card"><h3 style="margin:0 0 6px">My UPI payments · എന്റെ UPI പേയ്മെന്റുകൾ</h3>
+  ${P.length?P.map(p=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><div><b>${money(p.amount)}</b> · loan ${esc(p.loan)}<br><span class="mut">UTR ${esc(p.utr)} · ${dmy(String(p.at).slice(0,10))}${p.note&&p.status==='rejected'?' · '+esc(p.note):''}</span></div><span class="st ${esc(p.status)}">${lab[p.status]||esc(p.status)}</span></div>`).join(''):'<div class="mut">No UPI payments sent yet.</div>'}
+  ${open.length?`<details style="margin-top:10px"><summary>Paid already but did not send the UTR?</summary>
+  <label for="lpLoan">Loan</label><select id="lpLoan" style="width:100%;padding:12px;border:1px solid var(--field-b);border-radius:8px;font:inherit;background:var(--card);color:var(--ink)">${open.map(l=>`<option value="${esc(l.no)}">${esc(l.no)} · ${money(l.total)} to close</option>`).join('')}</select>
+  <label for="lpAmt">Amount paid (₹)</label><input id="lpAmt" type="number" inputmode="decimal" min="1" step="0.01">
+  <label for="lpUtr">UTR (12 digits)</label><input id="lpUtr" inputmode="numeric" maxlength="16">
+  <div class="err" id="lpErr"></div><button onclick="laterSubmit()">Send UTR to the office</button></details>`:''}</div>`;
 }
 function v2change(){curPin='';$('#view').innerHTML=changeHTML()}
 async function logout(msg){const t=ls.get('my_tok');ls.set('my_tok',null);curPin='';if(t)rpc('portal_logout',{token:t}).catch(()=>{});$('#view').innerHTML=loginHTML(msg);}
