@@ -1213,6 +1213,114 @@ function installCardInner(){
 function refreshInstallCard(){const c=$('#installCard');if(c)c.innerHTML=installCardInner()}
 async function copyText(t){try{await navigator.clipboard.writeText(t);toast('Link copied')}catch(e){toast(t)}}
 if(isIOS()&&location.protocol==='https:')setTimeout(showInstallBar,4000);
+/* ============ CUSTOMER APP (each customer sees only their own loans, with phone number + PIN) ============ */
+// The customer app (my/ on the website) talks to a small online database (a free Supabase project), never to
+// OneDrive. This office app copies a summary of each customer's own loans there and gives each customer a first
+// 6-digit PIN, which they change at first login. The database keeps PINs only as bcrypt hashes, locks a number
+// after repeated wrong PINs, and answers a customer with their own record only (see setup/customer-app.sql).
+// The first PIN is kept here (customer.portal.pin) only until the customer sets their own, so it can be printed.
+const PORTAL_URL=SITE_URL+'my/';
+const portalCfg=()=>db.settings.portal||{};
+const portalOn=()=>{const p=portalCfg();return!!(p.url&&p.key&&p.sync)};
+const normPhone=p=>String(p||'').replace(/\D/g,'').slice(-10);
+const WEAK_PINS=['123456','234567','345678','456789','567890','012345','654321','543210','987654','876543','765432','098765','121212','112233','123123'];
+function newPin(){const a=new Uint32Array(1);let p;do{crypto.getRandomValues(a);p=String(a[0]%1e6).padStart(6,'0')}while(/^(\d)\1{5}$/.test(p)||WEAK_PINS.includes(p));return p}
+const portalLink=()=>{const p=portalCfg();return p.url&&p.key?PORTAL_URL+'#u='+encodeURIComponent(p.url)+'&k='+encodeURIComponent(p.key):PORTAL_URL};
+async function portalRpc(fn,args,cfg){
+  const p=cfg||portalCfg();if(!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(p.url||''))throw new Error('The server address should look like https://abcd1234.supabase.co');
+  const h={'Content-Type':'application/json',apikey:p.key};if(/^eyJ/.test(p.key||''))h.Authorization='Bearer '+p.key;
+  let r;try{r=await fetch(p.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args)})}catch(e){throw new Error('No internet connection')}
+  if(!r.ok){const t=await r.text().catch(()=>'');throw new Error(r.status===404?'The setup script has not been run in this Supabase project yet':'Server error '+r.status+(t?': '+t.slice(0,120):''))}
+  return r.json();
+}
+function loanForPortal(l){
+  const d=dues(l),lt=(l.txns||[]).filter(t=>['payment','renew','close'].includes(t.type)).slice(-1)[0],open=live(l);
+  return{no:l.no,date:l.date,amount:r2(l.principal0||0),principal:open?r2(l.principal):0,interest:d.int,penal:d.pen,total:d.total,maturity:l.maturity,
+    status:open?(l.status==='auction'?'auction':'active'):'closed',overdue:isOverdue(l),weight:fmt(l.netWt),items:(l.items||[]).length,rate:rateText(l),closed:open?'':(l.closedDate||''),
+    last:lt?{date:lt.date,amount:r2(lt.amount||0)}:null};
+}
+function custSummary(c){
+  const from=addDays(today(),-365);
+  const L=db.loans.filter(l=>l.custId===c.id&&(live(l)||((l.status==='closed'||l.status==='auctioned')&&(l.closedDate||l.date||'')>=from))).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  return{company:db.settings.company||'',phone:db.settings.phone||'',asof:today(),loans:L.map(loanForPortal)};
+}
+const strHash=t=>{let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
+let portalBusy=false,portalLast=lsGet('glm_portal_last')||'',portalErr='';
+async function portalSync(force){
+  if(!portalOn()||boot!=='ready'||!curUser||portalBusy)return;
+  portalBusy=true;
+  try{
+    const p=portalCfg(),day=today(),full=!!force||lsGet('glm_portal_day')!==day;let sent={};try{sent=JSON.parse(lsGet('glm_portal_sent')||'{}')}catch(e){}
+    let ch=false;
+    if(can('customer'))for(const c of db.customers)if(normPhone(c.phone).length===10&&!(c.portal&&c.portal.v)){c.portal={pin:newPin(),v:new Date().toISOString()};ch=true}
+    if(ch)save();
+    const rows=[],keep=[],next={};
+    for(const c of db.customers){const ph=normPhone(c.phone);if(ph.length!==10)continue;keep.push(c.id);
+      const row={id:c.id,phone:ph,name:c.name||'',summary:custSummary(c)};if(c.portal&&c.portal.v){row.pin_v=c.portal.v;if(c.portal.pin)row.pin=c.portal.pin}
+      const h=strHash(JSON.stringify(row));next[c.id]=h;if(full||sent[c.id]!==h)rows.push(row)}
+    let last=null;
+    for(let i=0;i<rows.length||(i===0&&!last);i+=150){const r=await portalRpc('office_sync',{k:p.sync,items:rows.slice(i,i+150)});if(!r||!r.ok)throw new Error(r&&r.error==='key'?'The office sync key is not right':'The server refused the update');last=r;if(!rows.length)break}
+    if(full&&keep.length){const r=await portalRpc('office_prune',{k:p.sync,ids:keep});if(!r||!r.ok)throw new Error('The server refused the update')}
+    let cl=false;for(const id of (last&&last.own_pin)||[]){const c=getCust(id);if(c&&c.portal&&c.portal.pin){delete c.portal.pin;cl=true}}   // the customer has set their own PIN
+    if(cl)save();
+    lsSet('glm_portal_sent',JSON.stringify(next));lsSet('glm_portal_day',day);portalLast=new Date().toISOString();lsSet('glm_portal_last',portalLast);portalErr='';
+  }catch(e){portalErr=(e&&e.message)||String(e)}
+  finally{portalBusy=false;const c=$('#portalCard');if(c)c.innerHTML=portalCardInner()}
+}
+setTimeout(()=>{if(portalOn())loadQR();portalSync()},15000);setInterval(()=>portalSync(),120000);
+/* QR codes: the qrcode-generator library is loaded the first time a QR is shown or printed */
+const loadQR=()=>loadScriptOnce('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js',()=>typeof window.qrcode==='function').catch(()=>loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js',()=>typeof window.qrcode==='function')).then(()=>true,()=>false);
+function qrImg(text,px,alt){if(typeof window.qrcode!=='function')return'';try{const q=window.qrcode(0,'M');q.addData(text);q.make();const n=q.getModuleCount(),cell=Math.max(2,Math.floor((px||180)/(n+8)));return`<img src="${q.createDataURL(cell,cell*4)}" alt="${esc(alt||'QR code')}" style="width:${(n+8)*cell}px;height:${(n+8)*cell}px;image-rendering:pixelated">`}catch(e){return''}}
+function portalTicketBlock(c,withPin){
+  if(!portalOn())return'';const ph=normPhone(c.phone);if(ph.length!==10)return'';
+  const pin=withPin&&c.portal&&c.portal.pin;
+  return`<div style="display:flex;gap:12px;align-items:center;border:1px dashed #444;padding:8px;margin-top:12px;break-inside:avoid">${qrImg(portalLink(),130,'QR code for the customer app')}<div style="font-size:13px"><b>See your loan on your phone</b> · ഫോണിൽ വായ്പ കാണാം<br>Scan this QR code, or open ${esc(PORTAL_URL)}<br>Phone number: <b>${esc(ph)}</b>${pin?`<br>First PIN: <b style="font-size:16px;letter-spacing:.12em">${esc(pin)}</b> (you will set your own PIN when you first log in)`:''}</div></div>`;
+}
+async function portalPinBox(id){
+  if(!need('admin'))return;const c=getCust(id);if(!c)return;await loadQR();
+  const ph=normPhone(c.phone),p=c.portal||{};
+  openModal(`<h2>Customer app PIN</h2><p style="margin-top:0"><b>${esc(c.name)}</b> · phone ${esc(ph||c.phone||'none')}</p>
+  ${ph.length!==10?`<div class="warn">This customer has no 10-digit phone number, so they cannot use the customer app.</div>`:
+  p.pin?`<p>First PIN: <b style="font-size:20px;letter-spacing:.12em">${esc(p.pin)}</b><br><small style="color:var(--mut)">The customer changes it when they first log in.</small></p>`:
+  p.v?`<p>The customer has set their own PIN. If they have forgotten it, make a new PIN and give it to them.</p>`:`<p>No PIN yet. It is made the next time the app updates the customer app.</p>`}
+  <div class="tools">${ph.length===10?`<button onclick="portalNewPin('${esc(id)}')">Make a new PIN</button>`:''}${p.pin?`<button class="sec" onclick="portalPinSlip('${esc(id)}')">Print PIN slip</button>`:''}<button class="sec" onclick="closeModal()">Close</button></div>`);
+}
+async function portalNewPin(id){
+  if(!need('admin'))return;const c=getCust(id);if(!c)return;
+  if(!await ask(`Make a new PIN for ${c.name}? The old PIN stops working, and they will set their own PIN again at their next login.`,'Make new PIN'))return;
+  c.portal={pin:newPin(),v:new Date().toISOString()};save();await portalSync();
+  if(portalErr)toast('New PIN made, but the customer app could not be updated yet: '+portalErr);else toast('New PIN is ready');
+  portalPinBox(id);
+}
+async function portalPinSlip(id){
+  const c=getCust(id);if(!c)return;await loadQR();
+  showDoc(`${head()}<h3>CUSTOMER APP</h3><p>Name: <b>${esc(c.name)}</b></p>${portalTicketBlock(c,true)}<p style="font-size:12px">Keep your PIN secret. Office staff will never ask for your own PIN. If you forget it, visit the office for a new one.</p>`,'customer-app-'+String(c.name||'pin').replace(/[^A-Za-z0-9]+/g,'-')+'.html');
+}
+async function portalPoster(){
+  await loadQR();
+  showDoc(`${head()}<div style="text-align:center"><h2 style="font-size:24px">See your gold loan on your phone</h2><h3>നിങ്ങളുടെ സ്വർണ്ണ വായ്പ ഫോണിൽ കാണാം</h3><div style="margin:14px auto">${qrImg(portalLink(),320,'QR code for the customer app')}</div>
+  <p style="font-size:16px">1. Scan this QR code with your phone camera.<br>2. Log in with your phone number and the PIN on your pledge ticket.<br>3. Set your own PIN.</p>
+  <p style="font-size:15px">1. ഫോൺ ക്യാമറ കൊണ്ട് QR സ്കാൻ ചെയ്യുക.<br>2. ഫോൺ നമ്പറും പണയ ടിക്കറ്റിലെ PIN-ഉം നൽകുക.<br>3. സ്വന്തം PIN സെറ്റ് ചെയ്യുക.</p><p style="font-size:13px">${esc(PORTAL_URL)}</p></div>`,'customer-app-qr.html');
+}
+function portalCardInner(){
+  const p=portalCfg(),on=portalOn(),withPin=db.customers.filter(c=>c.portal&&c.portal.pin).length,ok=db.customers.filter(c=>normPhone(c.phone).length===10).length;
+  return`<h3 style="margin-top:0">Customer app</h3>
+  <p style="color:var(--mut);margin-top:0">Customers open the customer app, log in with the phone number on their record and a 6-digit PIN, and see only their own loans. Each customer gets a first PIN, printed on the pledge ticket, and sets their own PIN when they first log in. The app needs a free Supabase project: run <b>setup/customer-app.sql</b> there once, then fill in the three boxes.</p>
+  <div class="row"><div><label for="ptUrl">Server address (Project URL)</label><input id="ptUrl" placeholder="https://xxxx.supabase.co" value="${esc(p.url||'')}"></div><div><label for="ptKey">Public key (anon or publishable key)</label><input id="ptKey" value="${esc(p.key||'')}"></div><div><label for="ptSync">Office sync key (shown when the setup script runs)</label><input id="ptSync" type="password" autocomplete="off" value="${esc(p.sync||'')}"></div></div>
+  <div id="ptErr" class="err"></div>
+  <div class="tools"><button onclick="savePortal()">Save and test</button>${on?`<button class="sec" onclick="portalSync(true).then(()=>toast(portalErr?'Not updated: '+portalErr:'Customer app updated'))">Update customer app now</button><button class="sec" onclick="portalPoster()">Print QR poster for the counter</button><button class="sec sm" onclick="copyText(portalLink())">Copy customer link</button>`:''}${p.url||p.key||p.sync?`<button class="sec sm" onclick="clearPortal()">Switch off</button>`:''}</div>
+  ${on?`<small style="color:var(--mut);display:block">${ok} customers with a phone number · ${withPin} still have their first PIN · ${portalLast?'last updated '+esc(dmy(portalLast.slice(0,10)))+' '+esc(portalLast.slice(11,16))+' UTC':'not updated yet'}${portalErr?` · <span style="color:var(--red)">${esc(portalErr)}</span>`:''}</small>`:''}`;
+}
+async function savePortal(){
+  if(!need('admin'))return;const o={url:($('#ptUrl').value||'').trim().replace(/\/rest\/v1\/?$/i,'').replace(/\/+$/,''),key:($('#ptKey').value||'').trim(),sync:($('#ptSync').value||'').trim()},e=$('#ptErr');
+  if(!o.url||!o.key||!o.sync){e.textContent='Fill in all three boxes.';return}
+  e.textContent='Testing…';
+  try{const r=await portalRpc('office_ping',{k:o.sync},o);if(!r||!r.ok){e.textContent=r&&r.error==='key'?'The office sync key is not right.':'The server did not accept the test.';return}}
+  catch(x){e.textContent=x.message;return}
+  db.settings.portal=o;save();lsSet('glm_portal_day',null);toast('Customer app switched on. Updating it now…');
+  await portalSync(true);refresh();
+}
+async function clearPortal(){if(!need('admin'))return;if(!await ask('Switch off the customer app on this office app? Customers will see the figures from the last update until it is switched on again.','Switch off'))return;delete db.settings.portal;save();refresh()}
 if(0){
 }
 /* ============ PARTIES (ACCOUNTS PAYABLE) ============ */
@@ -3130,6 +3238,7 @@ async function ensurePhotos(ids){
 async function printTicket(id){
   const l0=getLoan(id);if(!l0)return;const c0=getCust(l0.custId)||{};
   try{await ensurePhotos([c0.photo,...(l0.photos||[])])}catch(e){}
+  if(portalOn())await loadQR();
   printTicketNow(id);
 }
 function printTicketNow(id){
@@ -3143,13 +3252,14 @@ function printTicketNow(id){
   <tr><td colspan="3"><b>Total</b></td><td><b>${fmt(l.netWt)}</b></td><td><b>${fmt(l.principal0)}</b></td></tr></table>
   ${(l.photos||[]).length&&ops.length<(l.photos||[]).length?`<p style="font-size:12px;color:#a00">${(l.photos||[]).length-ops.length} ornament photo(s) could not be loaded. Check the internet connection and open the ticket again.</p>`:''}${ops.length?`<h3 style="text-align:left;margin-top:12px">Photograph of pledged ornaments</h3><div style="display:flex;flex-wrap:wrap;gap:8px">${ops.map(d=>`<img src="${d}" alt="Ornament photo" style="height:4.6cm;max-width:48%;object-fit:contain;border:1px solid #444">`).join('')}</div>`:''}
   <p style="font-size:12px">Interest is charged on the outstanding principal per month, pro-rata by day.${l.rates?' The rate depends on how long interest stays unpaid, and the applicable rate is charged from the first day of the period. Once all interest due is paid, the next period starts at the month-1 rate.':''} If the loan is not repaid within ${db.settings.auctionDays} days after maturity, the pledged articles may be sold by auction after due notice, as per law. Please keep this ticket safe; it is needed to redeem the articles.</p>
+  ${portalTicketBlock(c,true)}
   <br><br><table style="width:100%;border:0"><tr><td style="border:0">Borrower signature</td><td style="border:0;text-align:right">Authorised signatory</td></tr></table>`,'pledge-ticket-'+l.no+'.html',{phone:c.phone,name:c.name,msg:ticketMsg(l),file:'Pledge card '+l.no+'.pdf',label:'pledge card'});
 }
 function printReceipt(lid,tid){
   const l=getLoan(lid),c=getCust(l.custId)||{},t=l.txns.find(x=>x.id===tid);if(!t)return;
   showDoc(`${head()}<h3>RECEIPT — ${esc(t.type.toUpperCase())}</h3><table style="width:100%;border-collapse:collapse"><tr><td>Loan no: <b>${esc(l.no)}</b></td><td>Date: ${dmy(t.date)}</td></tr><tr><td colspan="2">Received from: <b>${esc(c.name)}</b></td></tr>
   <tr><td>Amount: <b>${money(t.amount)}</b></td><td>${esc(t.note||'')} · ${esc(accName(t.acc||'a_cash'))}</td></tr>${t.type!=='topup'?`<tr><td>Towards interest: ${money(t.int)}</td><td>Penal: ${money(t.pen)} · Principal: ${money(t.prin)}</td></tr>`:''}
-  <tr><td colspan="2">Principal outstanding after this: <b>${money(t.type==='close'?0:l.txns.filter(x=>x.date<=t.date).reduce((p,x)=>p+(x.type==='issue'||x.type==='topup'?x.amount:-x.prin),0))}</b></td></tr></table><br><br><div style="text-align:right">Authorised signatory</div>`,'receipt-'+l.no+'-'+t.date+'.html',{phone:c.phone,name:c.name,msg:receiptMsg(l,t),file:'Receipt '+l.no+' '+t.date+'.pdf',label:'receipt'});
+  <tr><td colspan="2">Principal outstanding after this: <b>${money(t.type==='close'?0:l.txns.filter(x=>x.date<=t.date).reduce((p,x)=>p+(x.type==='issue'||x.type==='topup'?x.amount:-x.prin),0))}</b></td></tr></table>${portalTicketBlock(c,false)}<br><br><div style="text-align:right">Authorised signatory</div>`,'receipt-'+l.no+'-'+t.date+'.html',{phone:c.phone,name:c.name,msg:receiptMsg(l,t),file:'Receipt '+l.no+' '+t.date+'.pdf',label:'receipt'});
 }
 function printNotice(id){
   const l=getLoan(id),c=getCust(l.custId)||{},d=dues(l);
@@ -3164,7 +3274,7 @@ function customers(){
   const list=db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name));
   return`<h2>Customers</h2><div class="tools"><button onclick="editCust()">+ Add customer</button></div>
   <div class="card tw"><table><thead><tr><th>Name</th><th>Phone</th><th>ID</th><th>Address</th><th class="n">Loans</th><th></th></tr></thead><tbody>${
-  list.length?list.map(c=>`<tr><td>${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.idType)} ${esc(c.idNo)}${((c.docs||[]).length||c.kycQR)&&can('customer')?` <button class="sec sm" onclick="viewDocs('${esc(c.id)}')">Documents (${(c.docs||[]).length})</button>`:''}${c.kycQR&&c.kycQR.ok===true?' <small style="color:var(--grn,green)">QR ✓</small>':''}</td><td>${esc(c.addr)}</td><td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td><td><button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" style="color:var(--mut)">No customers yet. Add one here or when you issue a loan.</td></tr>'}</tbody></table></div>`;
+  list.length?list.map(c=>`<tr><td>${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b></td><td>${esc(c.phone)}</td><td>${esc(c.idType)} ${esc(c.idNo)}${((c.docs||[]).length||c.kycQR)&&can('customer')?` <button class="sec sm" onclick="viewDocs('${esc(c.id)}')">Documents (${(c.docs||[]).length})</button>`:''}${c.kycQR&&c.kycQR.ok===true?' <small style="color:var(--grn,green)">QR ✓</small>':''}</td><td>${esc(c.addr)}</td><td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td><td>${can('admin')&&portalOn()?`<button class="sec sm" onclick="portalPinBox('${esc(c.id)}')">App PIN</button> `:''}<button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button></td></tr>`).join(''):'<tr><td colspan="6" style="color:var(--mut)">No customers yet. Add one here or when you issue a loan.</td></tr>'}</tbody></table></div>`;
 }
 function editCust(id){if(!need('customer'))return;
   const c=id?getCust(id):{};cePhoto=null;ciDocs.forEach(d=>URL.revokeObjectURL(d.url));ciDocs=[];ciRemove=new Set();ciCust=id||'';
@@ -4058,6 +4168,7 @@ function setup(){
    <p style="color:var(--mut);margin-top:0">Use this to bring in a backup file, for example from the Claude version or the first single-device version. Records are added or updated by their ID; nothing is deleted, so importing the same file twice is safe.</p>
    <input type="file" id="imp" accept=".json" onchange="importBackup(this.files[0]);this.value=''"><div id="impMsg" style="margin-top:8px"></div></div>
   <div class="card" id="installCard">${installCardInner()}</div>
+  <div class="card" id="portalCard">${portalCardInner()}</div>
   <div class="card"><h3 style="margin-top:0">App version</h3><p style="margin:0">You are using the version of <b>${esc(APP_BUILD)}</b>.${WEB?` <button class="sec sm" onclick="checkUpdate().then(()=>toast(newBuild?'A newer version is available':'This is the latest version'))">Check for a newer version</button>`:''}</p></div>
   <div class="card"><h3 style="margin-top:0">Using on other computers</h3><p style="color:var(--mut);margin:0">Several computers can use the same data at the same time. On each one, open this app file in Chrome or Edge and choose the shared folder <b>OneDrive › ${esc(SHARED.name)}</b> (the app shows staff the steps). Each computer takes in the others' changes every few seconds and combines its own changes with theirs when it saves. If two computers change the same loan, or give out the same loan number, at the same moment, the app sorts it out and shows a notice at the top of the screen.</p></div>`;
 }
