@@ -1150,7 +1150,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='23-12-2026 22:45';
+const APP_BUILD='24-12-2026 02:30';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1242,7 +1242,8 @@ function loanForPortal(l){
 function custSummary(c){
   const from=addDays(today(),-365);
   const L=db.loans.filter(l=>l.custId===c.id&&(live(l)||((l.status==='closed'||l.status==='auctioned')&&(l.closedDate||l.date||'')>=from))).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  return{company:db.settings.company||'',phone:db.settings.phone||'',asof:today(),loans:L.map(loanForPortal)};
+  const p=portalCfg(),upi=p.upi?{pa:p.upi,pn:p.upiName||db.settings.company||''}:null;
+  return{company:db.settings.company||'',phone:db.settings.phone||'',asof:today(),loans:L.map(loanForPortal),...(upi?{upi}:{})};
 }
 const strHash=t=>{let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return(h>>>0).toString(36)};
 let portalBusy=false,portalLast=lsGet('glm_portal_last')||'',portalErr='';
@@ -1263,6 +1264,7 @@ async function portalSync(force){
     if(full&&keep.length){const r=await portalRpc('office_prune',{k:p.sync,ids:keep});if(!r||!r.ok)throw new Error('The server refused the update')}
     let cl=false;for(const id of (last&&last.own_pin)||[]){const c=getCust(id);if(c&&c.portal&&c.portal.pin){delete c.portal.pin;cl=true}}   // the customer has set their own PIN
     if(cl)save();
+    if(can('up_appr'))await portalPayRefresh(true);
     lsSet('glm_portal_sent',JSON.stringify(next));lsSet('glm_portal_day',day);portalLast=new Date().toISOString();lsSet('glm_portal_last',portalLast);portalErr='';
   }catch(e){portalErr=(e&&e.message)||String(e)}
   finally{portalBusy=false;const c=$('#portalCard');if(c)c.innerHTML=portalCardInner()}
@@ -1306,19 +1308,64 @@ function portalCardInner(){
   const p=portalCfg(),on=portalOn(),withPin=db.customers.filter(c=>c.portal&&c.portal.pin).length,ok=db.customers.filter(c=>normPhone(c.phone).length===10).length;
   return`<h3 style="margin-top:0">Customer app</h3>
   <p style="color:var(--mut);margin-top:0">Customers open the customer app, log in with the phone number on their record and a 6-digit PIN, and see only their own loans. Each customer gets a first PIN, printed on the pledge ticket, and sets their own PIN when they first log in. The app needs a free Supabase project: run <b>setup/customer-app.sql</b> there once, then fill in the three boxes.</p>
-  <div class="row"><div><label for="ptUrl">Server address (Project URL)</label><input id="ptUrl" placeholder="https://xxxx.supabase.co" value="${esc(p.url||'')}"></div><div><label for="ptKey">Public key (anon or publishable key)</label><input id="ptKey" value="${esc(p.key||'')}"></div><div><label for="ptSync">Office sync key (shown when the setup script runs)</label><input id="ptSync" type="password" autocomplete="off" value="${esc(p.sync||'')}"></div></div>
+  <div class="row"><div><label for="ptUrl">Server address (Project URL)</label><input id="ptUrl" placeholder="https://xxxx.supabase.co" value="${esc(p.url||'')}"></div><div><label for="ptKey">Public key (anon or publishable key)</label><input id="ptKey" value="${esc(p.key||'')}"></div><div><label for="ptSync">Office sync key (shown when the setup script runs)</label><input id="ptSync" type="password" autocomplete="off" value="${esc(p.sync||'')}"></div>
+  <div><label for="ptUpi">Business UPI ID for customer payments (optional)</label><input id="ptUpi" placeholder="name@bank" value="${esc(p.upi||'')}"></div><div><label for="ptUpiName">Name shown in the UPI app</label><input id="ptUpiName" placeholder="${esc(db.settings.company||'')}" value="${esc(p.upiName||'')}"></div></div>
+  <small style="color:var(--mut);display:block">With a UPI ID, customers get a Pay with UPI button and send you the 12-digit UTR. Nothing is added to a loan until someone with the UPI tick checks the bank and records it from the Dashboard. A business (merchant) UPI ID works best: some UPI apps refuse a ready-filled amount sent to a personal UPI ID.</small>
   <div id="ptErr" class="err"></div>
   <div class="tools"><button onclick="savePortal()">Save and test</button>${on?`<button class="sec" onclick="portalSync(true).then(()=>toast(portalErr?'Not updated: '+portalErr:'Customer app updated'))">Update customer app now</button><button class="sec" onclick="portalPoster()">Print QR poster for the counter</button><button class="sec sm" onclick="copyText(portalLink())">Copy customer link</button>`:''}${p.url||p.key||p.sync?`<button class="sec sm" onclick="clearPortal()">Switch off</button>`:''}</div>
   ${on?`<small style="color:var(--mut);display:block">${ok} customers with a phone number · ${withPin} still have their first PIN · ${portalLast?'last updated '+esc(dmy(portalLast.slice(0,10)))+' '+esc(portalLast.slice(11,16))+' UTC':'not updated yet'}${portalErr?` · <span style="color:var(--red)">${esc(portalErr)}</span>`:''}</small>`:''}`;
 }
 async function savePortal(){
-  if(!need('admin'))return;const o={url:($('#ptUrl').value||'').trim().replace(/\/rest\/v1\/?$/i,'').replace(/\/+$/,''),key:($('#ptKey').value||'').trim(),sync:($('#ptSync').value||'').trim()},e=$('#ptErr');
+  if(!need('admin'))return;const o={url:($('#ptUrl').value||'').trim().replace(/\/rest\/v1\/?$/i,'').replace(/\/+$/,''),key:($('#ptKey').value||'').trim(),sync:($('#ptSync').value||'').trim()},e=$('#ptErr'),upi=($('#ptUpi').value||'').trim().toLowerCase(),upn=($('#ptUpiName').value||'').trim();
+  if(upi&&!/^[a-z0-9._-]{2,256}@[a-z][a-z0-9.-]{1,63}$/.test(upi)){e.textContent='The UPI ID should look like name@bank.';return}
+  if(upi){o.upi=upi;if(upn)o.upiName=upn.slice(0,50)}
   if(!o.url||!o.key||!o.sync){e.textContent='Fill in all three boxes.';return}
   e.textContent='Testing…';
   try{const r=await portalRpc('office_ping',{k:o.sync},o);if(!r||!r.ok){e.textContent=r&&r.error==='key'?'The office sync key is not right.':'The server did not accept the test.';return}}
   catch(x){e.textContent=x.message;return}
   db.settings.portal=o;save();lsSet('glm_portal_day',null);toast('Customer app switched on. Updating it now…');
   await portalSync(true);refresh();
+}
+/* UPI payments that customers report from the customer app: staff check the bank, then record or reject */
+let portalPays=[],upiPending=null;
+async function portalPayRefresh(quiet){
+  if(!portalOn()||!can('up_appr'))return;
+  try{const r=await portalRpc('office_pay_list',{k:portalCfg().sync});if(r&&r.ok){const before=portalPays.map(p=>p.id).join();portalPays=r.payments||[];if(!quiet||before!==portalPays.map(p=>p.id).join())if(curPage()==='dash'&&!modalOpen())refresh()}}catch(e){if(!quiet)toast('Could not read UPI payments: '+e.message)}
+}
+function upiLoanOf(p){const c=getCust(p.cust_id);return c?db.loans.find(l=>l.custId===c.id&&String(l.no)===String(p.loan)):null}
+function upiPayCard(){
+  if(!portalOn()||!can('up_appr')||!portalPays.length)return'';
+  return`<div class="card" style="border-color:var(--gold)"><h3 style="margin-top:0">Customer UPI payments to check (${portalPays.length})</h3>
+  <p style="color:var(--mut);margin-top:0">Customers say they paid by UPI. Check each UTR in the bank account first, then record it on the loan, or reject it.</p>
+  <div class="tw"><table><thead><tr><th>Sent on</th><th>Customer</th><th>Loan</th><th class="n">Amount</th><th>UTR</th><th></th></tr></thead><tbody>${portalPays.map((p,i)=>{const l=upiLoanOf(p);return`<tr><td>${dmy(String(p.at).slice(0,10))}</td><td>${esc(p.name||'')}<br><small style="color:var(--mut)">${esc(p.phone||'')}</small></td><td>${esc(p.loan)}${l?'':' <small style="color:var(--red)">not found</small>'}</td><td class="n">${money(p.amount)}</td><td><b>${esc(p.utr)}</b></td><td>${l&&live(l)?`<button class="sm" onclick="upiRecord(${i})">Record</button> `:''}<button class="sec sm" onclick="upiReject(${i})">Reject</button></td></tr>`}).join('')}</tbody></table></div></div>`;
+}
+function upiRecord(i){
+  if(!need('up_appr')||!need('l_pay'))return;const p=portalPays[i],l=p&&upiLoanOf(p);if(!l){toast('This loan is not in the office data');return}
+  upiPending={id:p.id,loanId:l.id,n:l.txns.length,utr:p.utr,amount:+p.amount};
+  viewLoan(l.id);
+  setTimeout(()=>{const a=$('#pAmt');if(a)a.value=(+p.amount).toFixed(2);const s=$('#payAcc');if(s){const b=cbAccts().find(x=>x.kind!=='cash');if(b)s.value=b.id}
+    const e=$('#aErr');if(e){e.style.color='var(--ink)';e.textContent=`UPI payment of ${money(p.amount)}, UTR ${p.utr}. Check it in the bank, choose the bank ledger, then press Receive payment (or Close loan if it pays everything).`}},60);
+}
+async function upiAfter(id,n){
+  const u=upiPending,l=getLoan(id);if(!u||u.loanId!==id||!l||l.txns.length<=n)return;
+  upiPending=null;const t=l.txns.at(-1);t.note=((t.note||'')+' · UPI UTR '+u.utr).replace(/^ · /,'');save();
+  try{const r=await portalRpc('office_pay_decide',{k:portalCfg().sync,pay:u.id,decision:'approved',why:'Added to loan on '+dmy(t.date)});
+    if(!r||!r.ok)throw new Error(r&&r.error==='gone'?'it was already decided on another device':'the server refused it');
+    portalPays=portalPays.filter(p=>p.id!==u.id);toast('UPI payment recorded and marked as added for the customer');
+  }catch(e){toast('Payment recorded, but the customer app was not updated: '+e.message)}
+}
+{const _p=doPay,_c=doClose;doPay=async function(id){const n=(getLoan(id)||{txns:[]}).txns.length;await _p(id);await upiAfter(id,n)};doClose=async function(id){const n=(getLoan(id)||{txns:[]}).txns.length;await _c(id);await upiAfter(id,n)}}
+function upiReject(i){
+  if(!need('up_appr'))return;const p=portalPays[i];if(!p)return;
+  openModal(`<h2>Reject this UPI payment?</h2><p style="margin-top:0">${esc(p.name||'')} · loan ${esc(p.loan)} · ${money(p.amount)} · UTR <b>${esc(p.utr)}</b></p>
+  <label for="urWhy">Reason the customer will see</label><select id="urWhy"><option>Not received in the bank</option><option>Wrong UTR</option><option>Wrong amount</option><option>Wrong loan</option></select>
+  <div class="tools"><button class="red" onclick="upiRejectGo('${esc(p.id)}')">Reject</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+}
+async function upiRejectGo(id){
+  if(!need('up_appr'))return;
+  try{const r=await portalRpc('office_pay_decide',{k:portalCfg().sync,pay:id,decision:'rejected',why:$('#urWhy').value});if(!r||!r.ok)throw new Error(r&&r.error==='gone'?'it was already decided on another device':'the server refused it');
+    portalPays=portalPays.filter(p=>p.id!==id);closeModal();toast('Rejected. The customer sees the reason.');refresh()}
+  catch(e){toast('Could not reject: '+e.message)}
 }
 async function clearPortal(){if(!need('admin'))return;if(!await ask('Switch off the customer app on this office app? Customers will see the figures from the last update until it is switched on again.','Switch off'))return;delete db.settings.portal;save();refresh()}
 if(0){
@@ -1485,7 +1532,7 @@ const REPORTS=[
 // login again, the old grouped tick is also stored if all of its parts are ticked, so a PC still running an older
 // copy of the app gives the same access (and gives none of that group when only some of its parts are ticked).
 const PERMS=[
- ['Loans',[['l_new','Issue new loans'],['l_pay','Receive loan payments (interest and principal)'],['l_renew','Renew loans'],['l_topup','Give top-ups on loans'],['l_close','Close loans and release gold'],['customer','Add and edit customers'],['photo','Add and replace photos']]],
+ ['Loans',[['l_new','Issue new loans'],['l_pay','Receive loan payments (interest and principal)'],['l_renew','Renew loans'],['l_topup','Give top-ups on loans'],['l_close','Close loans and release gold'],['customer','Add and edit customers'],['photo','Add and replace photos'],['up_appr','Customer app: record or reject UPI payments customers report']]],
  ['Loan corrections and auction',[['l_edit','Edit details of issued loans'],['l_txn','Change or undo loan entries (payments, renewals, top-ups)'],['au_mark','Mark loans for auction'],['au_sale','Record auction sales']]],
  ['Stock book',[['v_stock','Open the Stock Book page'],['st_move','Edit packets and move them between safe and lockers'],['st_verify','Physical verification of packets']]],
  ['Other pages',[['v_overdue','Open the Overdue & Auction page'],['v_repledge','Open the Repledge page']]],
@@ -2548,7 +2595,7 @@ function dash(){
   let colIn=0;db.loans.forEach(l=>l.txns.forEach(t=>{if(t.date===td&&['payment','renew','close','auction','fee'].includes(t.type))colIn+=t.amount}));
   const soon=act.filter(l=>!isOverdue(l)&&days(td,l.maturity)<=7).sort((a,b)=>a.maturity.localeCompare(b.maturity));
   const fm=firstMonthDue(td,state.fmDays||5),bd=birthdaysAhead(td,state.bdDays??7),bdToday=bd.filter(x=>!x.left);
-  return`<h2>Dashboard</h2>${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the list below.</div>`:''}${goldRateCard()}${backupReminder()}
+  return`<h2>Dashboard</h2>${upiPayCard()}${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the list below.</div>`:''}${goldRateCard()}${backupReminder()}
   ${db.settings.gold24>0?'':`<div class="warn"><b>Set today's gold rate first.</b> Open <a href="#setup">Settings</a> and enter the 24K gold rate per gram so loan values can be calculated.</div>`}
   <div class="grid">
    <div class="stat"><span>Active loans</span><b>${act.length}</b></div>
