@@ -1312,7 +1312,7 @@ function portalCardInner(){
   ${on?`<small style="color:var(--mut);display:block">${ok} customers with a phone number · ${withPin} still have their first PIN · ${portalLast?'last updated '+esc(dmy(portalLast.slice(0,10)))+' '+esc(portalLast.slice(11,16))+' UTC':'not updated yet'}${portalErr?` · <span style="color:var(--red)">${esc(portalErr)}</span>`:''}</small>`:''}`;
 }
 async function savePortal(){
-  if(!need('admin'))return;const o={url:($('#ptUrl').value||'').trim().replace(/\/+$/,''),key:($('#ptKey').value||'').trim(),sync:($('#ptSync').value||'').trim()},e=$('#ptErr');
+  if(!need('admin'))return;const o={url:($('#ptUrl').value||'').trim().replace(/\/rest\/v1\/?$/i,'').replace(/\/+$/,''),key:($('#ptKey').value||'').trim(),sync:($('#ptSync').value||'').trim()},e=$('#ptErr');
   if(!o.url||!o.key||!o.sync){e.textContent='Fill in all three boxes.';return}
   e.textContent='Testing…';
   try{const r=await portalRpc('office_ping',{k:o.sync},o);if(!r||!r.ok){e.textContent=r&&r.error==='key'?'The office sync key is not right.':'The server did not accept the test.';return}}

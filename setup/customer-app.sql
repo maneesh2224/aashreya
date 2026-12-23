@@ -31,6 +31,8 @@ create table if not exists portal.sessions (token_hash text primary key, cust_id
 create table if not exists portal.phone_fail (phone text primary key, fails int not null default 0, locked_until timestamptz);
 create table if not exists portal.ip_fail (ip text not null, hour timestamptz not null, fails int not null default 0, primary key (ip, hour));
 revoke all on all tables in schema portal from public, anon, authenticated;
+alter table portal.config enable row level security; alter table portal.customers enable row level security; alter table portal.sessions enable row level security;
+alter table portal.phone_fail enable row level security; alter table portal.ip_fail enable row level security;   -- only the functions below (as owner) use these tables
 
 -- the office sync key: made once, shown once (only its hash is kept)
 create temp table if not exists new_sync_key (key text);
