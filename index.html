@@ -1150,7 +1150,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='24-12-2026 02:45';
+const APP_BUILD='24-12-2026 03:05';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1344,7 +1344,7 @@ function upiPlan(p,l){ // what recording this UPI payment does, the same way the
   if(A>d.total+1)return{mode:'over',d,A};
   if(A>=d.total-0.004)return{mode:'close',d,A,i:r2(A-d.prin)};                        // pays everything: close the loan
   if(A>=d.charges-0.004)return{mode:'renew',d,A,i:d.charges,pr:r2(A-d.charges),np:r2(d.prin-(A-d.charges))};   // interest (+ part principal): close and start a new loan
-  return{mode:'short',d,A};                                                             // less than the interest due
+  return{mode:'short',d,A,un:r2(d.charges-A)};                                         // less than the interest due: part interest, the loan carries on
 }
 function upiRecord(i){
   if(!need('up_appr'))return;const p=portalPays[i],l=p&&upiLoanOf(p);if(!l){toast('This loan is not in the office data');return}
@@ -1361,8 +1361,8 @@ function upiRecord(i){
       msg=`${head}<br>This pays everything due on ${esc(l.no)}: interest ${money(P.d.charges)}${P.i>P.d.charges+0.004?` (plus ${money(P.i-P.d.charges)} extra)`:''} and principal ${money(P.d.prin)}. The loan closes and the gold is released.<div class="tools"><button class="grn" onclick="doClose('${I}')">Close loan with this UPI payment</button></div>`}
     else if(P.mode==='renew'){set('#pInt',P.i.toFixed(2));set('#pPrin',P.pr>0?P.pr.toFixed(2):'');set('#pAmt','');
       msg=`${head}<br>As in your ledger: interest ${money(P.i)}${P.pr>0?` and principal ${money(P.pr)}`:''} are collected, ${esc(l.no)} is closed, and a new loan of ${money(P.np)} starts today with the same gold and packet.<div class="tools"><button onclick="doRenew('${I}')">Renew with this UPI payment</button></div>`}
-    else{set('#pAmt',P.A.toFixed(2));set('#pInt','');set('#pPrin','');
-      msg=`${head}<br>This is less than the interest due (${money(P.d.charges)}), so the loan cannot be renewed with it. To take it as part of the interest, press <b>Receive payment</b>; otherwise reject it.`}
+    else{set('#pAmt','');set('#pInt',P.A.toFixed(2));set('#pPrin','');set('#pShort','keep');
+      msg=`${head}<br>This is less than the interest due (${money(P.d.charges)}), so ${esc(l.no)} is not renewed. The ${money(P.A)} is taken as part of the interest; the loan carries on with the same date and rate, and the ${money(P.un)} still unpaid stays due, with interest running as usual.<div class="tools"><button onclick="doPay('${I}')">Take as part interest</button></div>`}
     if(typeof payTotal==='function')payTotal();
     const e=$('#aErr');if(e){e.style.color='var(--ink)';e.innerHTML=`<div class="warn" style="margin-top:8px">${msg}</div>`;e.scrollIntoView&&e.scrollIntoView({block:'center'})}
   },60);
