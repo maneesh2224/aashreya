@@ -4,7 +4,7 @@
    and requests to Microsoft or any other site are not touched.
    Files from this website are always fetched fresh first (so a new index.html shows at once);
    the saved copy is used only when the network fails. */
-const CACHE = 'glm-shell-v1';
+const CACHE = 'glm-shell-v2';
 const SHELL = ['./', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;   // OneDrive, Microsoft sign-in, WhatsApp: straight to the network
   if (url.pathname.endsWith('/gold-rate.json')) return;                       // the app handles a missing rate itself
-  const page = req.mode === 'navigate';
+  const root = new URL('./', self.registration.scope).pathname;
+  const page = req.mode === 'navigate' && (url.pathname === root || url.pathname === root + 'index.html');   // the staff app only; /my/ (customer app) is left alone
   const shell = !page && !url.search && SHELL.some(p => new URL(p, self.registration.scope).pathname === url.pathname);
   if (!page && !shell) return;                                                 // anything else (the update check, photos): network only
   e.respondWith((async () => {

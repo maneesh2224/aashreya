@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>My Gold Loans – Aashreya Finance</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#7d5506">
+<link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Loans">
+<style>
+/* Customer app: phone first, one column. Same gold-on-warm look as the office app. */
+:root{--gold:#a8740a;--gold-d:#7d5506;--gold-l:#fbf3df;--ink:#1f2328;--mut:#6b7280;--line:#e5e7eb;--bg:#f6f5f1;--card:#fff;--red:#b42318;--grn:#087443;--field-b:#cfd4dc}
+@media (prefers-color-scheme:dark){:root{--gold:#d9a441;--gold-d:#e9bb62;--gold-l:#2b2412;--ink:#ece7da;--mut:#a39c8c;--line:#37332b;--bg:#16140f;--card:#1f1c16;--red:#ef8a80;--grn:#4cc38a;--field-b:#4d483c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:linear-gradient(135deg,#7d5506,#c8921b);color:#fff;padding:14px max(16px,env(safe-area-inset-left,0px));padding-top:max(14px,env(safe-area-inset-top,0px));display:flex;align-items:center;gap:12px}
+header img{height:44px;width:44px;border-radius:50%;background:#fff}header h1{font-size:18px;margin:0}header small{opacity:.9}
+main{max-width:620px;margin:0 auto;padding:16px;padding-bottom:max(24px,env(safe-area-inset-bottom,0px))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+input{width:100%;padding:12px;border:1px solid var(--field-b);border-radius:8px;font:inherit;font-size:18px;background:var(--card);color:var(--ink);letter-spacing:.04em}
+input:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+button{font:inherit;border:0;border-radius:8px;padding:12px 16px;cursor:pointer;background:var(--gold);color:#fff;font-weight:600;width:100%;margin-top:16px}
+button.sec{background:transparent;color:var(--ink);border:1px solid var(--field-b)}button:disabled{opacity:.55}
+.row{display:flex;gap:10px}.row button{margin-top:0}
+.err{color:var(--red);font-size:14px;margin-top:10px;min-height:1em}
+.mut{color:var(--mut);font-size:14px}
+.loan h3{margin:0 0 2px;font-size:17px;display:flex;justify-content:space-between;gap:8px}
+.b{font-size:12px;font-weight:600;border-radius:99px;padding:2px 9px;background:var(--gold-l);color:var(--gold-d);white-space:nowrap}.b.over{background:#fee2e2;color:#991b1b}.b.closed{background:var(--line);color:var(--mut)}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}.kv span{display:block;font-size:12px;color:var(--mut)}.kv b{font-variant-numeric:tabular-nums}
+.tot{background:var(--gold-l);border-radius:10px;padding:12px;margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px}.tot b{font-size:20px}
+.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+a{color:var(--gold-d)}
+</style>
+</head>
+<body>
+<header><img src="../icons/icon-192.png" alt=""><div><h1 id="hName">Aashreya Finance</h1><small>My gold loans · എന്റെ സ്വർണ്ണ വായ്പകൾ</small></div></header>
+<main id="view"><div class="card mut">Loading…</div></main>
+<script>
+'use strict';
+/* The customer sees only their own loans. The page asks the server, which checks the phone number and PIN,
+   locks the number after repeated wrong PINs, and answers with this customer's own record only.
+   Nothing about other customers ever reaches this page. Only a session token is kept on the phone. */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dmy=s=>{if(!s)return'';const p=String(s).slice(0,10).split('-');return p.length===3?p[2]+'/'+p[1]+'/'+p[0]:String(s)};
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+let CFG=null,busy=false,curPin='';
+
+async function loadConfig(){
+  // the server address and its public key: from config.json, or once from the link (#u=...&k=...) and then kept
+  try{const h=new URLSearchParams(location.hash.slice(1));if(h.get('u')&&h.get('k')){ls.set('my_cfg',JSON.stringify({url:h.get('u'),key:h.get('k')}));history.replaceState(null,'',location.pathname)}}catch(e){}
+  try{const r=await fetch('config.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&j.url&&j.key)return j}}catch(e){}
+  try{const j=JSON.parse(ls.get('my_cfg')||'null');if(j&&j.url&&j.key)return j}catch(e){}
+  return null;
+}
+async function rpc(fn,args){
+  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(CFG.url))throw new Error('The app is not set up correctly. Please contact the office.');
+  const h={'Content-Type':'application/json',apikey:CFG.key};if(/^eyJ/.test(CFG.key))h.Authorization='Bearer '+CFG.key;
+  let r;try{r=await fetch(CFG.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',headers:h,body:JSON.stringify(args)})}
+  catch(e){throw new Error('No internet connection. Please try again. ഇന്റർനെറ്റ് കണക്ഷൻ ഇല്ല.')}
+  if(!r.ok)throw new Error('The server did not answer ('+r.status+'). Please try again later.');
+  return r.json();
+}
+const waitText=s=>{s=Math.max(60,+s||0);const m=Math.ceil(s/60);return m>=60?Math.ceil(m/60)+' hour(s)':m+' minute(s)'};
+
+function loginHTML(msg){
+  return`<div class="card"><h2 style="margin-top:0">Log in · ലോഗിൻ</h2>
+  <p class="mut" style="margin-top:0">Use the phone number you gave for your loan, and the PIN from the office.<br>വായ്പ എടുത്തപ്പോൾ നൽകിയ ഫോൺ നമ്പറും ഓഫീസിൽ നിന്ന് കിട്ടിയ PIN-ഉം നൽകുക.</p>
+  <label for="ph">Phone number · ഫോൺ നമ്പർ</label><input id="ph" type="tel" inputmode="numeric" autocomplete="tel" maxlength="16" value="${esc(ls.get('my_phone')||'')}">
+  <label for="pin">PIN (6 digits)</label><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" pattern="[0-9]*">
+  <div class="err" id="err">${esc(msg||'')}</div><button id="go" onclick="doLogin()">Log in</button>
+  <p class="mut" style="margin-bottom:0">Forgot your PIN? Please visit the office for a new one. PIN മറന്നുപോയാൽ ഓഫീസിൽ വരിക.</p></div>`;
+}
+function changeHTML(){
+  return`<div class="card"><h2 style="margin-top:0">Set your own PIN · പുതിയ PIN</h2>
+  <p class="mut" style="margin-top:0">Choose a new 6-digit PIN that only you know. Do not use 123456, 111111 or your birth date.</p>
+  <label for="n1">New PIN</label><input id="n1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6">
+  <label for="n2">New PIN again</label><input id="n2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6">
+  ${curPin?'':`<label for="o1">Current PIN</label><input id="o1" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6">`}
+  <div class="err" id="err"></div><button id="go" onclick="doChange()">Save new PIN</button>
+  ${ls.get('my_tok')&&!curPin?'<button class="sec" onclick="showLoans()">Cancel</button>':''}</div>`;
+}
+async function doLogin(){
+  if(busy)return;const ph=$('#ph').value.replace(/\D/g,'').slice(-10),pin=$('#pin').value.trim(),e=$('#err');
+  if(ph.length!==10)return e.textContent='Enter your 10-digit phone number.';
+  if(!/^\d{6}$/.test(pin))return e.textContent='The PIN has 6 digits.';
+  busy=true;$('#go').disabled=true;e.textContent='';
+  try{
+    const r=await rpc('portal_login',{phone:ph,pin});
+    if(!r.ok){
+      e.textContent=r.error==='locked'?`Too many wrong PINs. Try again after ${waitText(r.wait)}, or visit the office.`:r.error==='busy'?`Too many tries from this network. Try again after ${waitText(r.wait)}.`:`The phone number or PIN is not correct.${r.left?` ${r.left} more tries before the number is locked for a while.`:''}`;
+      return;
+    }
+    ls.set('my_phone',ph);ls.set('my_tok',r.token);
+    if(r.must_change){curPin=pin;$('#view').innerHTML=changeHTML();$('#n1').focus()}else await showLoans();
+  }catch(x){e.textContent=x.message}
+  finally{busy=false;const g=$('#go');if(g)g.disabled=false}
+}
+async function doChange(){
+  if(busy)return;const a=$('#n1').value.trim(),b=$('#n2').value.trim(),old=curPin||($('#o1')?$('#o1').value.trim():''),e=$('#err');
+  if(!/^\d{6}$/.test(a))return e.textContent='The new PIN must be 6 digits.';
+  if(a!==b)return e.textContent='The two new PINs are not the same.';
+  busy=true;$('#go').disabled=true;e.textContent='';
+  try{
+    const r=await rpc('portal_change_pin',{token:ls.get('my_tok'),old_pin:old,new_pin:a});
+    if(!r.ok){if(r.error==='session')return logout('Please log in again.');e.textContent=r.error==='weak'?'That PIN is too easy to guess. Choose another.':r.error==='same'?'Choose a PIN different from the one the office gave you.':'The current PIN is not correct.';return}
+    curPin='';await showLoans('Your new PIN is saved. പുതിയ PIN സേവ് ചെയ്തു.');
+  }catch(x){e.textContent=x.message}
+  finally{busy=false;const g=$('#go');if(g)g.disabled=false}
+}
+function loanCard(l){
+  const st=l.status==='closed'?['closed','Closed']:l.overdue?['over','Overdue']:l.status==='auction'?['over','Marked for auction']:['','Active'];
+  const open=l.status!=='closed';
+  return`<div class="card loan"><h3><span>Loan ${esc(l.no)}</span><span class="b ${st[0]}">${st[1]}</span></h3>
+  <div class="mut">Taken on ${dmy(l.date)} · ${esc(l.weight)} g gold${l.items?` · ${esc(l.items)} item(s)`:''}</div>
+  <div class="kv"><div><span>Loan amount</span><b>${money(l.amount)}</b></div><div><span>Principal now</span><b>${money(l.principal)}</b></div>
+  ${open?`<div><span>Interest due</span><b>${money(l.interest)}</b></div><div><span>Penal interest</span><b>${money(l.penal)}</b></div>
+  <div><span>Due date</span><b>${dmy(l.maturity)}</b></div><div><span>Rate</span><b>${esc(l.rate)}</b></div>`:`<div><span>Closed on</span><b>${dmy(l.closed)}</b></div>`}
+  ${l.last?`<div style="grid-column:1/-1"><span>Last payment</span><b>${money(l.last.amount)}</b> on ${dmy(l.last.date)}</div>`:''}</div>
+  ${open?`<div class="tot"><span>To close today</span><b>${money(l.total)}</b></div>`:''}</div>`;
+}
+async function showLoans(note){
+  const v=$('#view');
+  try{
+    const r=await rpc('portal_me',{token:ls.get('my_tok')});
+    if(!r.ok)return logout('Please log in again.');
+    if(r.must_change){v.innerHTML=changeHTML();return}
+    const s=r.summary||{},L=s.loans||[],open=L.filter(l=>l.status!=='closed'),total=open.reduce((t,l)=>t+(+l.total||0),0);
+    if(s.company)$('#hName').textContent=s.company;
+    v.innerHTML=`${note?`<div class="card" style="border-color:var(--grn);color:var(--grn)">${esc(note)}</div>`:''}
+    <div class="card"><div class="mut">Hello, ${esc(r.name)}</div><div style="margin-top:6px">${open.length} open loan${open.length===1?'':'s'}</div>
+    ${open.length?`<div class="big">${money(total)}</div><div class="mut">to close all loans today, worked out on ${dmy(s.asof)}</div>`:''}</div>
+    ${L.length?L.map(loanCard).join(''):'<div class="card mut">No loans to show.</div>'}
+    <p class="mut">These figures are from the office records on ${dmy(s.asof)}. The amount you pay at the office is worked out on the day you pay.${s.phone?` Questions? Call <a href="tel:${esc(String(s.phone).replace(/[^\d+]/g,''))}">${esc(s.phone)}</a>.`:''}</p>
+    <div class="row"><button class="sec" onclick="v2change()">Change PIN</button><button class="sec" onclick="logout()">Log out</button></div>`;
+  }catch(x){v.innerHTML=`<div class="card"><div class="err">${esc(x.message)}</div><button onclick="showLoans()">Try again</button></div>`}
+}
+function v2change(){curPin='';$('#view').innerHTML=changeHTML()}
+async function logout(msg){const t=ls.get('my_tok');ls.set('my_tok',null);curPin='';if(t)rpc('portal_logout',{token:t}).catch(()=>{});$('#view').innerHTML=loginHTML(msg);}
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&$('#go'))$('#go').click()});
+(async()=>{
+  if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+  CFG=await loadConfig();
+  if(!CFG){$('#view').innerHTML='<div class="card"><h2 style="margin-top:0">Coming soon</h2><p class="mut">The customer app is not switched on yet. Please contact the office.</p></div>';return}
+  if(ls.get('my_tok'))await showLoans();else $('#view').innerHTML=loginHTML();
+})();
+</script>
+</body>
+</html>
