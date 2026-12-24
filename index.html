@@ -832,12 +832,20 @@ const msClient=()=>MS_CLIENT_ID||lsGet('glm_client')||'';
 const msRedirect=()=>location.origin+location.pathname.replace(/index\.html$/i,'');
 const b64url=u=>btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const rnd=n=>b64url(crypto.getRandomValues(new Uint8Array(n)));
-async function msSignIn(){
+// In the app installed on an Android phone, Chrome shows the Microsoft page in a small in-app window, where it can stay
+// blank. There the sign-in opens in Chrome itself instead. Chrome and the installed app share this website's storage on
+// Android, so the sign-in finished in Chrome is picked up by the app when the person comes back to it.
+const inAndroidApp=()=>/Android/i.test(navigator.userAgent||'')&&typeof isStandalone==='function'&&isStandalone();
+function msAuthTarget(url,inApp){return!inApp&&inAndroidApp()?'intent://'+url.replace(/^https:\/\//,'')+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(url)+';end':url}
+async function msSignIn(inApp){
   if(dirty||saving)await stashPending();
   const ver=rnd(48),state=rnd(16),ch=b64url(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ver)));
-  try{sessionStorage.setItem('glm_pkce',JSON.stringify({ver,state}))}catch(e){}
+  const viaChrome=!inApp&&inAndroidApp(),pk=JSON.stringify({ver,state,t:Date.now(),app:viaChrome});
+  try{sessionStorage.setItem('glm_pkce',pk)}catch(e){}lsSet('glm_pkce',pk);   // kept in both: Chrome finishes it in another tab
   const q=new URLSearchParams({client_id:msClient(),response_type:'code',redirect_uri:msRedirect(),response_mode:'query',scope:MS_SCOPE,code_challenge:ch,code_challenge_method:'S256',state,prompt:'select_account'});
-  location.href=MS_AUTH+'/authorize?'+q;
+  const url=MS_AUTH+'/authorize?'+q;
+  if(viaChrome){webState='waitchrome';route()}
+  location.href=msAuthTarget(url,inApp);
 }
 async function msTokenCall(params){
   const r=await fetch(MS_AUTH+'/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(Object.assign({client_id:msClient(),scope:MS_SCOPE},params))});
@@ -849,8 +857,9 @@ async function msFinishSignIn(){ // back from the Microsoft sign-in page
   history.replaceState(null,'',msRedirect()+location.hash);
   if(q.has('error'))throw new Error(q.get('error_description')||q.get('error'));
   let p={};try{p=JSON.parse(sessionStorage.getItem('glm_pkce')||'{}')}catch(e){}
+  if(!p.ver||p.state!==q.get('state')){try{const L=JSON.parse(lsGet('glm_pkce')||'{}');if(L.ver&&L.state===q.get('state')&&Date.now()-(+L.t||0)<30*60000)p=L}catch(e){}}
   if(!p.ver||p.state!==q.get('state'))throw new Error('The sign-in did not match. Please sign in again.');
-  sessionStorage.removeItem('glm_pkce');
+  try{sessionStorage.removeItem('glm_pkce')}catch(e){}lsSet('glm_pkce',null);if(p.app&&!inAndroidApp())setTimeout(()=>toast('Signed in. You can go back to the Gold Loans app now.'),1500);
   await msTokenCall({grant_type:'authorization_code',code:q.get('code'),redirect_uri:msRedirect(),code_verifier:p.ver});return true;
 }
 let tokP=null;
@@ -969,6 +978,9 @@ function webBootHTML(){
   const pcLink=window.showDirectoryPicker?`<p style="font-size:13px;margin-bottom:0"><a href="javascript:void 0" onclick="useFolderMode()" style="color:var(--mut)">On a PC with the OneDrive app? Use the folder on this computer instead</a></p>`:'';
   if(webState==='setup')return`<div ${box}>${logo}<h2>One-time setup</h2><p style="color:var(--mut)">Paste the <b>Application (client) ID</b> from your Microsoft app registration. It is needed once on this device.</p>
     <input id="msCid" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" style="text-align:center"><div id="msCidErr" class="err"></div><div class="tools" style="justify-content:center"><button onclick="saveClientId()">Continue</button></div>${pcLink}</div>`;
+  if(webState==='waitchrome')return`<div ${box}>${logo}<h2>Finish signing in, in Chrome</h2><p style="color:var(--mut)">The Microsoft sign-in opened in Chrome. Sign in there; when it shows the app, come back to Gold Loans.</p>
+    <div class="tools" style="justify-content:center"><button onclick="webStart()">I have signed in</button><button class="sec" onclick="msSignIn()">Open the sign-in again</button></div>
+    <p style="font-size:13px;margin-bottom:0"><a href="javascript:void 0" onclick="msSignIn(true)" style="color:var(--mut)">Sign in inside the app instead</a></p></div>`;
   if(webState==='signin')return`<div ${box}>${logo}<h2>${esc(db.settings.company||SHARED.name)}</h2><p style="color:var(--mut)">Sign in with the Microsoft account that has access to the <b>${n}</b> folder on OneDrive.</p>
     <div class="tools" style="justify-content:center"><button onclick="msSignIn()">Sign in with Microsoft</button></div>
     <p style="color:var(--mut);font-size:13px">After that, log in with your own login ID and password for this app.</p>${pcLink}</div>`;
@@ -1150,7 +1162,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='24-12-2026 03:05';
+const APP_BUILD='24-12-2026 10:30';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1166,6 +1178,7 @@ if(WEB){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&typeof fetchGoldRate==='function')fetchGoldRate()});
+if(WEB)document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(webState==='waitchrome'||webState==='signin')&&lsGet('glm_tok'))webStart()});
 /* ============ INSTALL ON A PHONE (home-screen app) ============ */
 // Opened from the website, the app can be installed on a phone (or PC) and then opens full screen from its own icon.
 // Underneath it is the same website: it signs in to Microsoft and works on the same OneDrive folder, so every
