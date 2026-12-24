@@ -34,6 +34,34 @@ header h1{font-size:18px;margin:0}.hbrand{display:flex;align-items:center;gap:10
 nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;overflow-x:auto;z-index:20;padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 nav a{flex:1 0 auto;padding:12px 14px;text-align:center;color:var(--mut);text-decoration:none;font-size:13px;white-space:nowrap;cursor:pointer}
 nav a.on{color:var(--gold-d);font-weight:700;box-shadow:inset 0 3px 0 var(--gold)}
+:root{--headA:#0b1a3c;--headB:#1c3a70;--bg:#f3f4f7;--th:#f5f6f9;--gold:#a87a1c;--gold-d:#7a5a12}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--headA:#07112a;--headB:#132650;--gold:#d9a441;--gold-d:#e9bb62}}:root[data-theme="dark"]{--headA:#07112a;--headB:#132650;--gold:#d9a441;--gold-d:#e9bb62}
+.ni{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav .nsb,nav .nhd,nav .nsub,nav .chev{display:none}h2 .crumb{display:none}
+@media(min-width:900px){.subtabs{display:none!important}h2 .crumb{display:inline;color:var(--mut);font-weight:500}}
+nav>a .ni{display:block;margin:0 auto 3px}
+@media(min-width:900px){
+ body{padding-left:250px}
+ header .hbrand{display:none}header{justify-content:flex-end;padding-block:10px}
+ nav#nav{position:fixed;top:0;left:0;bottom:0;width:250px;display:block;overflow-y:auto;background:linear-gradient(180deg,#0b1a3c 0%,#10275a 55%,#0b1a3c 100%);border:0;padding:0 0 18px;margin:0;z-index:25;box-shadow:2px 0 14px rgba(0,0,0,.14);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+ nav .nsb{display:flex;align-items:center;gap:11px;padding:18px 16px 16px;border-bottom:1px solid rgba(212,165,55,.22);margin-bottom:4px}
+ nav .nsb img{width:46px;height:46px;border-radius:50%;object-fit:cover;flex:none;box-shadow:0 0 0 1px rgba(212,165,55,.55)}
+ nav .nsb b{display:block;color:#f3d58a;font-size:15px;letter-spacing:.05em;line-height:1.2}nav .nsb small{display:block;color:rgba(255,255,255,.55);font-size:11px;margin-top:2px}
+ nav .nhd{display:block;padding:16px 22px 5px;font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:rgba(255,255,255,.4);font-weight:700}
+ nav a{display:flex;align-items:center;gap:12px;padding:9px 14px;margin:1px 10px;border-radius:8px;color:rgba(255,255,255,.8);font-size:14px;text-align:left;white-space:nowrap;box-shadow:none;flex:none;transition:background .12s,color .12s}
+ nav a .ni{display:block;margin:0;opacity:.9}
+ nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+ nav a.on{background:rgba(212,165,55,.17);color:#f3d58a;font-weight:600;box-shadow:inset 3px 0 0 #d4a537}
+ nav .ng>a.here{color:#f3d58a;font-weight:600}
+ nav .chev{display:block;margin-left:auto;width:14px;height:14px;opacity:.55;transition:transform .15s}
+ nav .ng.open>a .chev{transform:rotate(90deg)}
+ nav .ng.open>.nsub{display:block}
+ nav .nsub{padding:1px 0 6px;position:relative}
+ nav .nsub:before{content:"";position:absolute;left:33px;top:4px;bottom:8px;width:1px;background:rgba(255,255,255,.12)}
+ nav .nsub a{padding:7px 12px 7px 20px;margin:1px 10px 1px 34px;font-size:13px;color:rgba(255,255,255,.68);font-weight:400}
+ nav .nsub a.on{background:rgba(212,165,55,.15);color:#f3d58a;font-weight:600;box-shadow:inset 3px 0 0 #d4a537}
+ nav .nsub .nsh{display:block;padding:8px 12px 2px 54px;font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:rgba(255,255,255,.36)}
+}
 @media(min-width:900px){nav{position:static;border-top:0;border-bottom:1px solid var(--line);padding:0}body{padding-bottom:0}}
 /* phones: 16px fields so iPhones do not zoom in while typing a loan; the install bar sits just above the tab bar */
 @media(max-width:899px){input,select,textarea{font-size:16px}}
@@ -1150,7 +1178,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='24-12-2026 13:12';
+const APP_BUILD='24-12-2026 13:32';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1899,11 +1927,11 @@ const empAct=(e,m)=>{const s=m+'-01',en=mEnd(s);return e.join<=en&&(!e.left||e.l
 const sumAmt=L=>r2((L||[]).reduce((s,x)=>s+(+x.a||0),0));
 const empGross=e=>r2((+e.basic||0)+sumAmt(e.allow));
 function hr(){
-  const tabs=[...(can('hr_emp')?[['emp','Employees']]:[]),...(can('hr_att')?[['att','Attendance'],['leave','Leave']]:[]),...(can('hr_pay')?[['pay','Payroll']]:[]),...(can('hr_adv')?[['adv','Advances']]:[])];
+  const tabs=hrTabsList();
   if(!tabs.length)return'<div class="warn">Your login cannot open this page.</div>';
   if(canAny('hr_pay','hr_adv')&&boot==='ready'&&ensureAP()){save()}
   const t=tabs.some(x=>x[0]===state.hrTab)?state.hrTab:tabs[0][0];
-  return`<h2>Staff / HR</h2><div class="tools">${tabs.map(x=>`<button class="${t===x[0]?'':'sec'}" onclick="state.hrTab='${x[0]}';refresh()">${x[1]}</button>`).join('')}</div>${t==='emp'?empHTML():t==='att'?attHTML():t==='leave'?leaveHTML():t==='pay'?payHTML():advHTML()}`;
+  return`<h2>Staff / HR<span class="crumb"> › ${esc((tabs.find(x=>x[0]===t)||[])[1]||'')}</span></h2><div class="tools subtabs">${tabs.map(x=>`<button class="${t===x[0]?'':'sec'}" onclick="state.hrTab='${x[0]}';refresh()">${x[1]}</button>`).join('')}</div>${t==='emp'?empHTML():t==='att'?attHTML():t==='leave'?leaveHTML():t==='pay'?payHTML():advHTML()}`;
 }
 /* employees */
 function empHTML(){
@@ -2590,6 +2618,43 @@ function addTxn(l,t){t.id=uid();if(curUser)t.by=curUser.username;l.txns.push(t);
 
 /* ============ ROUTER ============ */
 const NAV=[['dash','Dashboard'],['newloan','New Loan'],['loans','Loans'],['customers','Customers'],['overdue','Overdue & Auction'],['stock','Stock Book'],['repledge','Repledge'],['hr','Staff / HR'],['accounts','Accounts'],['reports','Reports'],['setup','Settings']];
+
+/* ============ SIDE MENU (computers) ============ */
+function acTabsList(){const sees=(v,e)=>can(v)||can(e),full=canAny(...AC_VIEW,...AC_EDIT);return [...(sees('va_chart','ac_chart')?[['chart','Chart of accounts']]:[]),...(sees('va_vch','ac_vch')?[['vouch','Vouchers']]:[]),...(sees('va_party','ac_party')?[['parties','Parties (payable)']]:[]),...(sees('va_prepaid','ac_prepaid')?[['prepaid','Prepaid expenses']]:[]),...(sees('va_fa','ac_fa')?[['fa','Fixed assets']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])]}
+function hrTabsList(){return [...(can('hr_emp')?[['emp','Employees']]:[]),...(can('hr_att')?[['att','Attendance'],['leave','Leave']]:[]),...(can('hr_pay')?[['pay','Payroll']]:[]),...(can('hr_adv')?[['adv','Advances']]:[])]}
+const NAV_ICON={dash:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/><path d="M10 21v-6h4v6"/>',newloan:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+ loans:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',customers:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.2A6.5 6.5 0 0 1 21.5 20"/>',
+ overdue:'<path d="M12 3 2 20h20z"/><path d="M12 10v4.5M12 17.5v.1"/>',stock:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
+ repledge:'<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',hr:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
+ accounts:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 8h8M8 12h5"/>',reports:'<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',
+ setup:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M4.6 4.6l1.9 1.9M17.5 17.5l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.6 19.4l1.9-1.9M17.5 6.5l1.9-1.9"/>'};
+const nIco=k=>`<svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${NAV_ICON[k]||'<circle cx="12" cy="12" r="3"/>'}</svg>`;
+const NAV_CHEV='<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+const wideNav=()=>!!(window.matchMedia&&matchMedia('(min-width:900px)').matches);
+function navSubs(k){
+  if(k==='loans')return[...(navOK('newloan')?[{l:'New loan',pg:'newloan'}]:[]),...(navOK('loans')?[{l:'Loan book (all loans)',pg:'loans'}]:[])];
+  if(k==='accounts')return acTabsList().map(x=>({l:x[1],pg:'accounts',sk:'acTab',sv:x[0]}));
+  if(k==='hr')return hrTabsList().map(x=>({l:x[1],pg:'hr',sk:'hrTab',sv:x[0]}));
+  if(k==='reports'){const RP=REPORTS.filter(r=>can('r_'+r[0])),out=[];for(const [g,l] of [['mgmt','Management reports'],['fin','Financial statements']]){const G=RP.filter(r=>r[2]===g);if(G.length){out.push({h:l});G.forEach(r=>out.push({l:r[1],pg:'reports',sk:'rep',sv:r[0]}))}}return out}
+  return[]}
+function navCur(k){const L=k==='accounts'?acTabsList():k==='hr'?hrTabsList():k==='reports'?REPORTS.filter(r=>can('r_'+r[0])):[],sk=k==='accounts'?'acTab':k==='hr'?'hrTab':'rep';return L.some(x=>x[0]===state[sk])?state[sk]:L[0]&&L[0][0]}
+function sideNav(p){
+  const lab=Object.fromEntries(NAV),ok=k=>k==='loans'?(navOK('loans')||navOK('newloan')):navOK(k);
+  const G=[['Main',['dash','loans','customers']],['Gold & stock',['overdue','stock','repledge']],['Office',['hr','accounts','reports']],['System',['setup']]];
+  const placed=new Set(G.flatMap(g=>g[1]).concat('newloan'));NAV.forEach(n=>{if(!placed.has(n[0]))G[0][1].push(n[0])});
+  const lg=blob(db.settings.logo);
+  let h=`<div class="nsb">${lg?`<img src="${lg}" alt="">`:''}<div><b>${esc(db.settings.company||'Gold Loan Manager')}</b><small>Gold loan management</small></div></div>`;
+  for(const [gl,ks] of G){const items=ks.filter(ok);if(!items.length)continue;h+=`<span class="nhd">${gl}</span>`;
+    for(const k of items){const subs=navSubs(k),real=subs.filter(s=>!s.h);
+      if(real.length>1){const here=real.some(s=>s.pg===p),open=state.navOpen&&k in state.navOpen?state.navOpen[k]:here,cur=here?navCur(k):null;
+        h+=`<div class="ng${open?' open':''}"><a class="${here?'here':''}" onclick="navTog(this,'${k}')" aria-expanded="${open}">${nIco(k)}<span>${esc(lab[k]||k)}</span>${NAV_CHEV}</a><div class="nsub">${subs.map(s=>s.h?`<span class="nsh">${esc(s.h)}</span>`:`<a class="${s.pg===p&&(!s.sk||s.sv===cur)?'on':''}" onclick="navGo('${s.pg}','${s.sk||''}','${esc(s.sv||'')}')">${esc(s.l)}</a>`).join('')}</div></div>`}
+      else{const pg=real[0]?real[0].pg:k;h+=`<a class="${k===p||pg===p?'on':''}" onclick="navGo('${pg}')">${nIco(k)}<span>${esc(lab[k]||k)}</span></a>`}}}
+  return h}
+function navTog(el,k){const g=el.parentNode;g.classList.toggle('open');const o=g.classList.contains('open');el.setAttribute('aria-expanded',o);(state.navOpen=state.navOpen||{})[k]=o}
+function navGo(pg,sk,sv){if(sk)state[sk]=sv;if(curPage()===pg&&location.hash==='#'+pg)route();else location.hash=pg}
+function drawNav(){const nv=$('#nav');if(!nv)return;const p=curPage(),st=nv.scrollTop;
+  nv.innerHTML=wideNav()?sideNav(p):NAV.filter(n=>navOK(n[0])).map(n=>`<a class="${n[0]===p?'on':''}" onclick="location.hash='${n[0]}'">${nIco(n[0])}<span>${n[1]}</span></a>`).join('');nv.scrollTop=st}
+if(window.matchMedia)matchMedia('(min-width:900px)').addEventListener('change',()=>{if(boot==='ready'&&curUser)drawNav()});
 const curPage=()=>{const p=(location.hash||'#dash').slice(1);return PAGES[p]?p:'dash'};
 function banner(){
   let h=localBanner();
@@ -2600,7 +2665,7 @@ function banner(){
 }
 function route(){
   const p=curPage();
-  $('#nav').innerHTML=NAV.filter(n=>navOK(n[0])).map(n=>`<a class="${n[0]===p?'on':''}" onclick="location.hash='${n[0]}'">${n[1]}</a>`).join('');
+  drawNav();
   $('#hName').textContent=db.settings.company||'Gold Loan Manager';showLogo();
   $('#hDate').textContent=dmy(today());
   if(boot!=='ready'){$('#nav').innerHTML='';$('#view').innerHTML=bootHTML();return}
@@ -3527,11 +3592,11 @@ function rpCalc(r,d){
 /* ============ ACCOUNTS PAGE ============ */
 function accounts(){
   if(canAny(...AC_EDIT)&&boot==='ready'&&ensureAP()){syncAPOpen();save()}
-  const sees=(v,e)=>can(v)||can(e),full=canAny(...AC_VIEW,...AC_EDIT),tabs=[...(sees('va_chart','ac_chart')?[['chart','Chart of accounts']]:[]),...(sees('va_vch','ac_vch')?[['vouch','Vouchers']]:[]),...(sees('va_party','ac_party')?[['parties','Parties (payable)']]:[]),...(sees('va_prepaid','ac_prepaid')?[['prepaid','Prepaid expenses']]:[]),...(sees('va_fa','ac_fa')?[['fa','Fixed assets']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])];
+  const sees=(v,e)=>can(v)||can(e),full=canAny(...AC_VIEW,...AC_EDIT),tabs=acTabsList();
   if(!tabs.length)return'<div class="warn">Your login cannot open this page. Ask an administrator.</div>';
   const t=tabs.some(x=>x[0]===state.acTab)?state.acTab:tabs[0][0];
   const B=(k,l)=>`<button class="${t===k?'':'sec'}" onclick="state.acTab='${k}';refresh()">${l}</button>`;
-  return`<h2>Accounts</h2><div class="tools">${tabs.map(x=>B(x[0],x[1])).join('')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():t==='stmt'?cbStatementHTML():t==='recon'?reconHTML():t==='close'?closingHTML():t==='fa'?faHTML():vouchHTML()}`;
+  return`<h2>Accounts<span class="crumb"> › ${esc((tabs.find(x=>x[0]===t)||[])[1]||'')}</span></h2><div class="tools subtabs">${tabs.map(x=>B(x[0],x[1])).join('')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():t==='stmt'?cbStatementHTML():t==='recon'?reconHTML():t==='close'?closingHTML():t==='fa'?faHTML():vouchHTML()}`;
 }
 function chartHTML(){
   const bal=balances(today()),A=accts();
@@ -3951,10 +4016,10 @@ function reports(){
     <div class="row">${ak==='custom'?`<div><label for="ra">As on</label><input type="date" id="ra" value="${state.asof}" onchange="state.asof=this.value;refresh()"></div>`:`<div><span class="lab">As on</span><b>${dmy(state.asof)}</b></div>`}</div>`;
   }
   else par=`<small style="color:var(--mut)">As on today, at today's gold rate of ${money(db.settings.gold24)} per gram (24K).</small>`;
-  if(state.from>state.to)return`<h2>Reports</h2>${grp('mgmt','Management reports')}${grp('fin','Financial reports')}<div class="card">${par}</div><div class="warn">The From date is after the To date.</div>`;
+  if(state.from>state.to)return`<h2>Reports<span class="crumb"> › ${esc(R[1])}</span></h2><div class="subtabs">${grp('mgmt','Management reports')}${grp('fin','Financial reports')}</div><div class="card">${par}</div><div class="warn">The From date is after the To date.</div>`;
   let body;curExport=null;
   try{body=REP[R[0]]()}catch(e){body=`<div class="warn">Could not build this report: ${esc(e.message)}</div>`}
-  return`<h2>Reports</h2>${grp('mgmt','Management reports')}${grp('fin','Financial reports')}<div class="card">${par}</div>
+  return`<h2>Reports<span class="crumb"> › ${esc(R[1])}</span></h2><div class="subtabs">${grp('mgmt','Management reports')}${grp('fin','Financial reports')}</div><div class="card">${par}</div>
   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:8px 0">${R[1]}${R[3]==='period'?` · ${dmy(state.from)} to ${dmy(state.to)}`:R[3]==='asof'?` · as on ${dmy(state.asof)}`:''}</h3>
   <div class="tools" style="margin:0"><button class="sm" onclick="printRep()">🖨 View / Print</button><button class="sec sm" onclick="repExcel()">Excel</button><button class="sec sm" onclick="repPDF()">PDF</button><button class="sec sm" onclick="exportRep()">CSV</button></div></div><div id="repBody">${body}</div>`;
 }
