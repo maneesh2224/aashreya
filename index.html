@@ -154,8 +154,8 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 
 <script>
 /* ============ DATA (shared database) ============ */
-const DEF={intMode:'week',company:'AASHREYA FINANCE',address:'',phone:'',licence:'',rate:1.5,penalty:1,ltv:75,tenure:12,auctionDays:30,gold24:0,prefix:'GL',nextNo:1,openingCash:0,feeDefault:0,lastBackup:'',logo:'',autoLogout:30,rate2:'',rate3:'',rate4:'',locations:'Main Safe\nLocker 1',lastVerified:''};
-const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts','parties','prepaids','recon','locks','fixedassets','employees','attendance','payroll','advances'];
+const DEF={intMode:'week',company:'AASHREYA FINANCE',address:'',phone:'',licence:'',rate:1.5,penalty:1,ltv:75,tenure:12,auctionDays:30,noticeCount:2,noticeWait:15,gold24:0,prefix:'GL',nextNo:1,openingCash:0,feeDefault:0,lastBackup:'',logo:'',autoLogout:30,rate2:'',rate3:'',rate4:'',locations:'Main Safe\nLocker 1',lastVerified:''};
+const COLS=['customers','loans','cash','accounts','vouchers','schemes','repledges','users','alerts','parties','prepaids','recon','locks','fixedassets','employees','attendance','payroll','advances','audit','tallies','watch'];
 let db={settings:Object.assign({},DEF)};COLS.forEach(c=>db[c]=[]);
 const maps={};COLS.forEach(c=>maps[c]=new Map());
 const synced={},pend={},chain={};           // synced: last JSON known to be in the store; pend: unfinished writes per doc
@@ -450,7 +450,7 @@ function logout(msg){closeModal();try{closeCam()}catch(e){}setSession(null);rout
 ['pointerdown','keydown','wheel'].forEach(ev=>document.addEventListener(ev,()=>{lastAct=Date.now()},{passive:true}));
 function idleCheck(){const m=+db.settings.autoLogout||0;if(curUser&&m>0&&Date.now()-lastAct>m*60000&&!saving)logout('Logged out after '+m+' minutes without use.')}
 setInterval(idleCheck,30000);
-const navOK=k=>k==='setup'?can('admin'):k==='newloan'?can('l_new'):k==='overdue'?can('v_overdue'):k==='stock'?can('v_stock'):k==='repledge'?can('v_repledge'):k==='reports'?REPORTS.some(r=>can('r_'+r[0])):k==='hr'?canAny('hr_emp','hr_att','hr_pay','hr_adv'):k==='accounts'?canAny(...AC_VIEW,...AC_EDIT,'ledger','recon'):true;
+const navOK=k=>k==='audit'?can('audit_view'):k==='setup'?can('admin'):k==='newloan'?can('l_new'):k==='overdue'?can('v_overdue'):k==='stock'?can('v_stock'):k==='repledge'?can('v_repledge'):k==='reports'?REPORTS.some(r=>can('r_'+r[0])):k==='hr'?canAny('hr_emp','hr_att','hr_pay','hr_adv'):k==='accounts'?canAny(...AC_VIEW,...AC_EDIT,'ledger','recon','cash_tally'):true;
 function loginHTML(){
   const logo=blob(db.settings.logo)||DEFAULT_LOGO,box=`style="max-width:420px;margin:24px auto"`;
   const head=`<img src="${logo}" alt="" style="width:84px;height:84px;object-fit:contain;display:block;margin:0 auto 8px"><h2 style="text-align:center;margin-bottom:4px">${esc(db.settings.company||'Gold Loan Manager')}</h2>`;
@@ -1198,21 +1198,23 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='29-12-2026 19:49';
+const APP_BUILD='29-12-2026 20:45';
 let newBuild='';
+let selfUp=false;
 async function checkUpdate(){
-  if(!WEB)return;
-  try{const r=await fetch(location.origin+location.pathname+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;const t=await r.text();const m=/const APP_BUILD='([^']+)'/.exec(t);
-    if(m&&m[1]!==APP_BUILD&&m[1]!=='__BUILD__'&&m[1]!==newBuild){newBuild=m[1];showUpdateBar()}}catch(e){}
+  try{const r=await fetch((WEB?location.origin+location.pathname:SITE_URL+'index.html')+'?check='+Date.now(),{cache:'no-store'});if(!r.ok)return;const t=await r.text();const m=/const APP_BUILD='([^']+)'/.exec(t);
+    if(!m||m[1]===APP_BUILD||m[1]==='__BUILD__'||m[1]===newBuild)return;
+    if(!WEB&&!(buildKey(m[1])>buildKey(APP_BUILD)))return;   // the computer file only moves forward
+    newBuild=m[1];if(!WEB){newBuildText=t;selfUp=await fileHere()}showUpdateBar()}catch(e){}
 }
 function loadNewVersion(){if((dirty||saving)){toast('Wait until your last change is saved');return}location.href=location.origin+location.pathname+'?v='+Date.now()+location.hash}
 function showUpdateBar(){let b=document.getElementById('updBar');if(!b){b=document.createElement('div');b.id='updBar';b.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;max-width:720px;margin:0 auto;box-shadow:0 4px 18px rgba(0,0,0,.25)';document.body.appendChild(b)}b.innerHTML=updateBanner()}
-function updateBanner(){return newBuild?`<div class="warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>A newer version of the app is available</b> (${esc(newBuild)}). You are using ${esc(APP_BUILD)}.</span><button class="sm" onclick="loadNewVersion()">Load new version</button></div>`:''}
+function updateBanner(){if(newBuild&&!WEB)return`<div class="warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>A newer version is on the website</b> (${esc(newBuild)}). This computer's file is ${esc(APP_BUILD)}. Work from one copy: ${selfUp?'update this file now (the old one is kept in backups),':'open the website, or download the new file and replace this one,'} so every computer has the same features.</span><span class="tools" style="margin:0">${selfUp?'<button class="sm" onclick="updateThisFile()">Update this file now</button>':''}<button class="sec sm" onclick="window.open(SITE_URL,'_blank')">Open the website</button></span></div>`;return newBuild?`<div class="warn" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>A newer version of the app is available</b> (${esc(newBuild)}). You are using ${esc(APP_BUILD)}.</span><button class="sm" onclick="loadNewVersion()">Load new version</button></div>`:''}
 if(WEB){
   try{const u=new URL(location.href);if(u.searchParams.has('v')&&!u.searchParams.has('code')){u.searchParams.delete('v');history.replaceState(null,'',u.pathname+(u.search||'')+u.hash)}}catch(e){}
   setTimeout(checkUpdate,8000);setInterval(checkUpdate,5*60000);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
-}
+}else{setTimeout(checkUpdate,20000);setInterval(checkUpdate,30*60000)}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&typeof fetchGoldRate==='function')fetchGoldRate()});
 /* ============ INSTALL ON A PHONE (home-screen app) ============ */
 // Opened from the website, the app can be installed on a phone (or PC) and then opens full screen from its own icon.
@@ -1447,7 +1449,7 @@ const partyName=id=>{const p=maps.parties.get(id);return p?p.name:'(deleted part
 function partyOptions(sel){return`<option value="">— choose party —</option>`+db.parties.filter(p=>p.active!==false||p.id===sel).sort((a,b)=>String(a.name).localeCompare(b.name)).map(p=>`<option value="${esc(p.id)}" ${p.id===sel?'selected':''}>${esc(p.name)}</option>`).join('')}
 function ensureAP(){ // older saved charts get the new system accounts added once (fixed ids, safe on several devices)
   if(!db.accounts.length)return false;let n=false;
-  for(const k of ['ap','prepaid','staffadv','comp','safe','vehicle','accdep','assetgain','deprexp'])if(!maps.accounts.has(SA(k))){const a=mkAcc(DEFAULT_CHART.find(x=>x[0]===k));let c=+a.code;while(db.accounts.some(x=>String(x.code)===String(c)))c++;a.code=String(c);addDoc('accounts',a);n=true}
+  for(const k of ['ap','prepaid','staffadv','comp','safe','vehicle','accdep','assetgain','deprexp','cashdiff'])if(!maps.accounts.has(SA(k))){const a=mkAcc(DEFAULT_CHART.find(x=>x[0]===k));let c=+a.code;while(db.accounts.some(x=>String(x.code)===String(c)))c++;a.code=String(c);addDoc('accounts',a);n=true}
   return n;
 }
 function syncAPOpen(){ // the Accounts Payable opening balance is the total of the parties' opening balances
@@ -1601,16 +1603,16 @@ const REPORTS=[
 // login again, the old grouped tick is also stored if all of its parts are ticked, so a PC still running an older
 // copy of the app gives the same access (and gives none of that group when only some of its parts are ticked).
 const PERMS=[
- ['Loans',[['l_new','Issue new loans'],['l_pay','Receive loan payments (interest and principal)'],['l_renew','Renew loans'],['l_topup','Give top-ups on loans'],['l_close','Close loans and release gold'],['customer','Add and edit customers'],['photo','Add and replace photos'],['up_appr','Customer app: record or reject UPI payments customers report']]],
- ['Loan corrections and auction',[['l_edit','Edit details of issued loans'],['l_txn','Change or undo loan entries (payments, renewals, top-ups)'],['au_mark','Mark loans for auction'],['au_sale','Record auction sales']]],
+ ['Loans',[['l_new','Issue new loans'],['l_pay','Receive loan payments (interest and principal)'],['l_renew','Renew loans'],['l_topup','Give top-ups on loans'],['l_close','Close loans and release gold'],['customer','Add and edit customers'],['photo','Add and replace photos'],['up_appr','Customer app: record or reject UPI payments customers report'],['watch_edit','Add and remove people on the watch list']]],
+ ['Loan corrections and auction',[['l_edit','Edit details of issued loans'],['l_txn','Change or undo loan entries (payments, renewals, top-ups)'],['notice','Record and print auction notices'],['au_mark','Mark loans for auction'],['au_sale','Record auction sales']]],
  ['Stock book',[['v_stock','Open the Stock Book page'],['st_move','Edit packets and move them between safe and lockers'],['st_verify','Physical verification of packets']]],
  ['Other pages',[['v_overdue','Open the Overdue & Auction page'],['v_repledge','Open the Repledge page']]],
  ['Reports they can open',REPORTS.map(r=>['r_'+r[0],r[1]+(r[2]==='fin'?' (financial)':'')])],
  ['Accounts: view',[['va_chart','Chart of accounts'],['va_vch','Vouchers'],['va_party','Parties (payable)'],['va_prepaid','Prepaid expenses'],['va_fa','Fixed assets'],['ledger','Cash and bank statements']]],
- ['Accounts: enter and edit',[['ac_vch','Enter, edit and delete vouchers'],['ac_chart','Add and edit ledger and bank accounts'],['ac_party','Add and edit parties'],['ac_prepaid','Add and edit prepaid expenses'],['ac_fa','Add, edit and dispose of fixed assets'],['recon','Bank reconciliation']]],
+ ['Accounts: enter and edit',[['ac_vch','Enter, edit and delete vouchers'],['ac_chart','Add and edit ledger and bank accounts'],['ac_party','Add and edit parties'],['ac_prepaid','Add and edit prepaid expenses'],['ac_fa','Add, edit and dispose of fixed assets'],['recon','Bank reconciliation'],['cash_tally','Day-end cash tally']]],
  ['Repledge',[['rp_new','New repledges'],['rp_pay','Pay interest, repay principal, receive more funds'],['rp_release','Close a repledge and take back the gold'],['rp_edit','Change or undo repledge entries']]],
  ['Staff / HR',[['hr_emp','Employee records'],['hr_att','Attendance and leave'],['hr_pay','Payroll (shows salaries)'],['hr_adv','Salary advances']]],
- ['Other',[['x_excel','Export to Excel'],['x_backup','Download backups']]]];
+ ['Other',[['x_excel','Export to Excel'],['x_backup','Download backups'],['audit_view','See the change history (who changed what)']]]];
 const PERM_SPLIT={loan:['l_new','l_pay','l_renew','l_topup','l_close'],editloan:['l_edit','l_txn'],auction:['au_mark','au_sale'],stock:['st_move','st_verify'],
  v_reports:REPORTS.map(r=>'r_'+r[0]),v_accounts:['va_chart','va_vch','va_party','va_prepaid','va_fa'],accounts:['ac_vch','ac_chart','ac_party','ac_prepaid','ac_fa'],
  repledge:['rp_new','rp_pay','rp_release','rp_edit'],hr:['hr_emp','hr_att'],payroll:['hr_pay','hr_adv'],export:['x_excel','x_backup']};
@@ -2558,7 +2560,8 @@ const PERM_LV=[['none','No access'],['view','View'],['edit','Edit'],['full','Ful
 const PERM_MATRIX=[
  ['Loans & payments','Loans can always be viewed. Edit: issue, take payments, renew, top-up, close. Full: also edit issued loans, undo entries, approve customer UPI payments.',{view:[],edit:['l_new','l_pay','l_renew','l_topup','l_close'],full:['l_new','l_pay','l_renew','l_topup','l_close','l_edit','l_txn','up_appr']}],
  ['Customers','Customers can always be viewed. Edit: add and edit customers and photos.',{view:[],edit:['customer','photo']}],
- ['Overdue & auction','Edit: mark loans for auction. Full: also record auction sales.',{none:[],view:['v_overdue'],edit:['v_overdue','au_mark'],full:['v_overdue','au_mark','au_sale']}],
+ ['Customers › Watch list','Everyone sees the warnings. Edit: add and remove people.',{none:[],edit:['watch_edit']}],
+ ['Overdue & auction','Edit: send auction notices and mark loans for auction. Full: also record auction sales.',{none:[],view:['v_overdue'],edit:['v_overdue','notice','au_mark'],full:['v_overdue','notice','au_mark','au_sale']}],
  ['Stock book','Edit: edit packets and move them. Full: also physical verification.',{none:[],view:['v_stock'],edit:['v_stock','st_move'],full:['v_stock','st_move','st_verify']}],
  ['Repledge','Edit: new repledges, pay interest, repay, receive more funds. Full: also close and take gold back, change or undo entries.',{none:[],view:['v_repledge'],edit:['v_repledge','rp_new','rp_pay'],full:['v_repledge','rp_new','rp_pay','rp_release','rp_edit']}],
  ['Accounts › Chart of accounts','',{none:[],view:['va_chart'],edit:['va_chart','ac_chart']}],
@@ -2567,11 +2570,13 @@ const PERM_MATRIX=[
  ['Accounts › Prepaid expenses','',{none:[],view:['va_prepaid'],edit:['va_prepaid','ac_prepaid']}],
  ['Accounts › Fixed assets','',{none:[],view:['va_fa'],edit:['va_fa','ac_fa']}],
  ['Accounts › Cash & bank statements','Edit: also bank reconciliation.',{none:[],view:['ledger'],edit:['ledger','recon']}],
+ ['Accounts › Day-end cash tally','Count the cash at closing and save the tally.',{none:[],edit:['cash_tally']}],
  ['Staff / HR › Employees','',{none:[],edit:['hr_emp']}],
  ['Staff / HR › Attendance & leave','',{none:[],edit:['hr_att']}],
  ['Staff / HR › Payroll','Shows salaries.',{none:[],edit:['hr_pay']}],
  ['Staff / HR › Salary advances','',{none:[],edit:['hr_adv']}],
  ['Reports','View: every report. Choose single reports in the detailed list below.',{none:[],view:REPORTS.map(r=>'r_'+r[0])}],
+ ['Change history','See who changed what and when.',{none:[],view:['audit_view']}],
  ['Export & backups','Export to Excel and download backups.',{none:[],full:['x_excel','x_backup']}]];
 function permMatrixHTML(){
   return`<div class="tw" style="margin:8px 0"><table id="permMx"><thead><tr><th>Section</th>${PERM_LV.map(x=>`<th style="text-align:center">${x[1]}</th>`).join('')}</tr></thead><tbody>${
@@ -2728,30 +2733,31 @@ function nextLoanNo(){ // never reuse a number even if two devices issue loans a
 function addTxn(l,t){t.id=uid();if(curUser)t.by=curUser.username;l.txns.push(t);return t}
 
 /* ============ ROUTER ============ */
-const NAV=[['dash','Dashboard'],['newloan','New Loan'],['loans','Loans'],['customers','Customers'],['overdue','Overdue & Auction'],['stock','Stock Book'],['repledge','Repledge'],['hr','Staff / HR'],['accounts','Accounts'],['reports','Reports'],['setup','Settings']];
+const NAV=[['dash','Dashboard'],['newloan','New Loan'],['loans','Loans'],['customers','Customers'],['overdue','Overdue & Auction'],['stock','Stock Book'],['repledge','Repledge'],['hr','Staff / HR'],['accounts','Accounts'],['reports','Reports'],['setup','Settings'],['audit','Change history']];
 
 /* ============ SIDE MENU (computers) ============ */
-function acTabsList(){const sees=(v,e)=>can(v)||can(e),full=canAny(...AC_VIEW,...AC_EDIT);return [...(sees('va_chart','ac_chart')?[['chart','Chart of accounts']]:[]),...(sees('va_vch','ac_vch')?[['vouch','Vouchers']]:[]),...(sees('va_party','ac_party')?[['parties','Parties (payable)']]:[]),...(sees('va_prepaid','ac_prepaid')?[['prepaid','Prepaid expenses']]:[]),...(sees('va_fa','ac_fa')?[['fa','Fixed assets']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('admin')?[['close','Month closing']]:[])]}
+function acTabsList(){const sees=(v,e)=>can(v)||can(e),full=canAny(...AC_VIEW,...AC_EDIT);return [...(sees('va_chart','ac_chart')?[['chart','Chart of accounts']]:[]),...(sees('va_vch','ac_vch')?[['vouch','Vouchers']]:[]),...(sees('va_party','ac_party')?[['parties','Parties (payable)']]:[]),...(sees('va_prepaid','ac_prepaid')?[['prepaid','Prepaid expenses']]:[]),...(sees('va_fa','ac_fa')?[['fa','Fixed assets']]:[]),...(full||can('ledger')?[['stmt','Cash & bank statement']]:[]),...(can('recon')?[['recon','Bank reconciliation']]:[]),...(can('cash_tally')?[['tally','Day-end cash tally']]:[]),...(can('admin')?[['close','Month closing']]:[])]}
 function hrTabsList(){return [...(can('hr_emp')?[['emp','Employees']]:[]),...(can('hr_att')?[['att','Attendance'],['leave','Leave']]:[]),...(can('hr_pay')?[['pay','Payroll']]:[]),...(can('hr_adv')?[['adv','Advances']]:[])]}
 const NAV_ICON={dash:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v12h14V9"/><path d="M10 21v-6h4v6"/>',newloan:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
  loans:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',customers:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.2A6.5 6.5 0 0 1 21.5 20"/>',
  overdue:'<path d="M12 3 2 20h20z"/><path d="M12 10v4.5M12 17.5v.1"/>',stock:'<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9"/>',
  repledge:'<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',hr:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
  accounts:'<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 8h8M8 12h5"/>',reports:'<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',
- setup:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M4.6 4.6l1.9 1.9M17.5 17.5l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.6 19.4l1.9-1.9M17.5 6.5l1.9-1.9"/>'};
+ audit:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/>',setup:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v2.6M12 18.9v2.6M4.6 4.6l1.9 1.9M17.5 17.5l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.6 19.4l1.9-1.9M17.5 6.5l1.9-1.9"/>'};
 const nIco=k=>`<svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${NAV_ICON[k]||'<circle cx="12" cy="12" r="3"/>'}</svg>`;
 const NAV_CHEV='<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 const wideNav=()=>!!(window.matchMedia&&matchMedia('(min-width:900px)').matches);
 function navSubs(k){
+  if(k==='customers')return[{l:'All customers',pg:'customers',sk:'custTab',sv:'all'},{l:'Watch list',pg:'customers',sk:'custTab',sv:'watch'}];
   if(k==='loans')return[...(navOK('newloan')?[{l:'New loan',pg:'newloan'}]:[]),...(navOK('loans')?[{l:'Loan book (all loans)',pg:'loans'}]:[])];
   if(k==='accounts')return acTabsList().map(x=>({l:x[1],pg:'accounts',sk:'acTab',sv:x[0]}));
   if(k==='hr')return hrTabsList().map(x=>({l:x[1],pg:'hr',sk:'hrTab',sv:x[0]}));
   if(k==='reports'){const RP=REPORTS.filter(r=>can('r_'+r[0])),out=[];for(const [g,l] of [['mgmt','Management reports'],['fin','Financial statements']]){const G=RP.filter(r=>r[2]===g);if(G.length){out.push({h:l});G.forEach(r=>out.push({l:r[1],pg:'reports',sk:'rep',sv:r[0]}))}}return out}
   return[]}
-function navCur(k){const L=k==='accounts'?acTabsList():k==='hr'?hrTabsList():k==='reports'?REPORTS.filter(r=>can('r_'+r[0])):[],sk=k==='accounts'?'acTab':k==='hr'?'hrTab':'rep';return L.some(x=>x[0]===state[sk])?state[sk]:L[0]&&L[0][0]}
+function navCur(k){if(k==='customers')return state.custTab==='watch'?'watch':'all';const L=k==='accounts'?acTabsList():k==='hr'?hrTabsList():k==='reports'?REPORTS.filter(r=>can('r_'+r[0])):[],sk=k==='accounts'?'acTab':k==='hr'?'hrTab':'rep';return L.some(x=>x[0]===state[sk])?state[sk]:L[0]&&L[0][0]}
 function sideNav(p){
   const lab=Object.fromEntries(NAV),ok=k=>k==='loans'?(navOK('loans')||navOK('newloan')):navOK(k);
-  const G=[['Main',['dash','loans','customers']],['Gold & stock',['overdue','stock','repledge']],['Office',['hr','accounts','reports']],['System',['setup']]];
+  const G=[['Main',['dash','loans','customers']],['Gold & stock',['overdue','stock','repledge']],['Office',['hr','accounts','reports']],['System',['setup','audit']]];
   const placed=new Set(G.flatMap(g=>g[1]).concat('newloan'));NAV.forEach(n=>{if(!placed.has(n[0]))G[0][1].push(n[0])});
   const lg=blob(db.settings.logo);
   let h=`<div class="nsb">${lg?`<img src="${lg}" alt="">`:''}<div><b>${esc(db.settings.company||'Gold Loan Manager')}</b><small>Gold loan management</small></div></div>`;
@@ -2780,6 +2786,7 @@ function route(){
   $('#hName').textContent=db.settings.company||'Gold Loan Manager';showLogo();
   $('#hDate').textContent=dmy(today());
   if(boot!=='ready'){$('#nav').innerHTML='';$('#view').innerHTML=bootHTML();return}
+  {const sc=snapCodeNow();if(sc&&(/^#snap=/.test(location.hash)||!curUser)){restoreSession();if(!curUser)$('#nav').innerHTML='';$('#view').innerHTML=snapPage(sc);return}}
   restoreSession();
   if(!curUser){$('#nav').innerHTML='';updUserChip();if($('#lgUser')||$('#suName'))return;$('#view').innerHTML=loginHTML();setTimeout(()=>{const f=$('#lgUser')||$('#suName');if(f&&!modalOpen())f.focus()},60);return}
   if(!navOK(p)){$('#view').innerHTML='<div class="warn">Your login cannot open this page. Ask an administrator.</div>';return}
@@ -2838,7 +2845,7 @@ function dash(){
     :tab==='soon'?`<p class="dnote">Maturing within 7 days (${soon.length})</p>${loanTable(soon)}`:`<p class="dnote">Customer birthdays ${(state.bdDays??7)?'within '+(state.bdDays??7)+' days':'today'} (${bd.length})</p>${birthdayTable(bd)}`;
   return`<div class="dhead"><div><h2>${hi}${nm?', '+esc(nm):''}</h2><div class="dsub">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${esc(db.settings.company||'')}</div></div>
    <div class="qa">${navOK('newloan')&&can('l_new')?`<button onclick="location.hash='newloan'">${dIco('plus')} New loan</button>`:''}<button class="sec" onclick="location.hash='loans'">${dIco('pay')} Receive payment</button>${can('customer')?`<button class="sec" onclick="editCust()">${dIco('user')} Add customer</button>`:''}${navOK('reports')?`<button class="sec" onclick="location.hash='reports'">${dIco('chart')} Reports</button>`:''}</div></div>
-  ${upiPayCard()}${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the Birthdays tab below.</div>`:''}${goldRateCard()}${backupReminder()}
+  ${upiPayCard()}${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the Birthdays tab below.</div>`:''}${goldRateCard()}${backupReminder()}${tallyReminder()}${restoreReminder()}
   ${db.settings.gold24>0?'':`<div class="warn"><b>Set today's gold rate first.</b> Open <a href="#setup">Settings</a> and enter the 24K gold rate per gram so loan values can be calculated.</div>`}
   <div class="kpis">
    ${dashKpi('Principal outstanding',money(out),`${act.length} active loan${act.length===1?'':'s'}${act.length?' · average '+shortAmt(out/act.length):''}`,'loan','#1c3a70','#1c3a7014',"location.hash='loans'")}
@@ -2938,7 +2945,7 @@ function newloan(){
   if(!draft)newDraft();const s=db.settings,rl=rateListS(s);
   return`<h2>New gold loan</h2>
   ${s.gold24>0?'':`<div class="warn">24K gold rate is not set. Go to <a href="#setup">Settings</a> first.</div>`}
-  <div class="card"><h3 style="margin-top:0">1. Customer</h3>
+  <div class="card"><h3 style="margin-top:0">1. Customer</h3><div id="nWatchTop"></div>
    <label for="nCustQ">Search customer (name, phone or ID number)</label><input type="hidden" id="nCust" value="${esc(draft.custId||'')}">
    <div class="cpick"><input id="nCustQ" autocomplete="off" placeholder="Type a name or phone number" value="${esc(custLabel(draft.custId))}" role="combobox" aria-autocomplete="list" aria-controls="nCustList" aria-expanded="false" oninput="custSearch(true)" onfocus="custSearch()" onkeydown="custKey(event)" onblur="setTimeout(hideCustList,150)"><div id="nCustList" class="clist" role="listbox" style="display:none"></div></div>
    <div class="tools" style="margin-top:6px"><button type="button" class="sec sm" onclick="pickNewCust()">+ Add new customer</button><span id="nCustNote" style="color:var(--mut);font-size:13px;align-self:center"></span></div>
@@ -2978,7 +2985,7 @@ function newloan(){
    <div><label for="nLoc">Storage location</label><select id="nLoc">${locOptions()}</select></div></div>
    <div class="tot"><div><span>Maturity date</span><b id="tMat">-</b></div><div><span>Cash to hand over (amount − fee)</span><b id="tPay">${money(0)}</b></div></div>
    <div id="nErr" class="err"></div>
-   <div class="tools"><button id="issueBtn" onclick="createLoan()">Issue loan &amp; show pledge ticket</button><button class="sec" onclick="newDraft();route()">Clear</button></div></div>`;
+   <div id="nWatch"></div><div class="tools"><button id="issueBtn" onclick="createLoan()">Issue loan &amp; show pledge ticket</button><button class="sec" onclick="newDraft();route()">Clear</button></div></div>`;
 }
 // ID documents the customer brings (Aadhaar, passport, ration card, anything): c.docs=[{id,type,photo,added}].
 // Each photo is saved in the photos folder like the other photos; the customer record keeps only its id.
@@ -3187,6 +3194,7 @@ async function createLoan(){if(!need('l_new'))return;
     if(!name||!phone)return err('Enter the customer name and phone number.');
     newC={id:uid(),name,phone,idType:$('#nIdType').value,idNo:$('#nIdNo').value.trim(),addr:$('#nAddr').value.trim(),created:today()};const dob=$('#nDob').value;if(dob){if(dob>today())return err('Date of birth cannot be in the future.');newC.dob=dob}custId=newC.id;
   }
+  if(!await watchGate(getCust(custId)||newC||{},'issue this loan'))return false;
   const items=draft.items.filter(it=>(parseFloat(it.net)||0)>0);
   if(!items.length)return err('Add at least one gold item with net weight.');
   if(items.some(it=>(parseFloat(it.net)||0)>(parseFloat(it.gross)||0)&&it.gross!==''))return err('Net weight cannot be more than gross weight.');
@@ -3261,14 +3269,14 @@ function viewLoan(id,asOf){
    <div class="row"><div><label for="tAmt">Top-up amount (₹), paid out from the ledger above</label><input type="number" id="tAmt" min="0" step="1"></div><div style="align-self:end"><button class="sec" onclick="doTopup('${I}')">Add top-up</button></div></div>
    <small style="color:var(--mut)">Max loan on this gold: ${money(maxLoan(l))} (at the LTV and rate when pledged).</small></div>
   <div class="tools"><button class="sec sm" onclick="editPacket('${I}')">Edit packet / location</button>
-  ${l.status==='active'&&isOverdue(l)?`<button class="red sm" onclick="markAuction('${I}')">Mark for auction</button> <button class="sec sm" onclick="printNotice('${I}')">Show overdue notice</button>`:''}</div>
+  ${l.status==='active'&&isOverdue(l)?`<button class="red sm" onclick="markAuction('${I}')">Mark for auction</button> <button class="sec sm" onclick="printNotice('${I}')">Show overdue notice</button>${canNotice()?` <button class="sec sm" onclick="noticeForm('${I}',1)">Record notice</button>`:''}`:''}</div>
   ${l.status==='auction'?auctionForm(l,d):''}`:''}
   ${l.auction?`<div class="warn" style="margin-top:12px"><b>Auction:</b> sold on ${dmy(l.auction.date)} for ${money(l.auction.amount)}${l.auction.buyer?' to '+esc(l.auction.buyer):''}. ${l.auction.surplus>0?'Surplus returned to customer: '+money(l.auction.surplus):''}${l.auction.shortfall>0?'Shortfall (loss): '+money(l.auction.shortfall):''}</div>`:''}
   <div id="lphotos"></div>
   <h3>Ledger</h3><div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th class="n">Interest</th><th class="n">Penal</th><th class="n">Principal</th><th>Cash / bank</th><th>Note</th><th></th></tr></thead><tbody>${
    l.txns.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td class="n">${fmt(t.int)}</td><td class="n">${fmt(t.pen)}</td><td class="n">${fmt(t.prin)}</td><td>${t.type==='writeoff'?'—':esc(accName(t.acc||'a_cash'))}</td><td>${esc(t.note||'')}${t.by?` <small style="color:var(--mut)">· ${esc(t.by)}</small>`:''}</td><td>${['payment','renew','close','topup'].includes(t.type)?`<button class="sec sm" onclick="printReceipt('${I}','${esc(t.id)}')">Receipt</button> `:''}${can('l_txn')?`<button class="sec sm" onclick="editLoanTxn('${I}','${esc(t.id)}')">Edit</button>`:''}</td></tr>`).join('')}</tbody></table></div>
   ${loanEditsHTML(l)}
-  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button>${can('l_edit')?`<button class="sec" onclick="editLoan('${I}')">Edit loan</button>`:''}</div>`);
+  <div class="tools"><button class="sec" onclick="printTicket('${I}')">Show pledge ticket</button>${(l.notices||[]).length||isOverdue(l)?` <button class="sec" onclick="noticeForm('${I}',1)">Auction notices (${(l.notices||[]).length})</button>`:''}${can('audit_view')?` <button class="sec" onclick="auditFor('loans','${I}')">Change history</button>`:''}${can('l_edit')?`<button class="sec" onclick="editLoan('${I}')">Edit loan</button>`:''}</div>`);
   loanPhotosUI(id);ensurePhotos([c.photo,...(l.photos||[])]).then(()=>{if($('#lphotos'))loanPhotosUI(id)}).catch(()=>{});
 }
 function auctionForm(l,d){
@@ -3320,6 +3328,7 @@ async function doPay(id){if(!need('l_pay'))return;
 }
 async function doTopup(id){if(!need('l_topup'))return;
   const l=getLoan(id),date=await txnDate(l);if(!date)return;
+  if(!await watchGate(getCust(l.custId)||{},'give this top-up'))return;
   const amt=r2(parseFloat($('#tAmt').value)||0);
   if(amt<=0){$('#aErr').textContent='Enter the top-up amount.';return}
   if(l.principal+amt>maxLoan(l)){$('#aErr').textContent='Top-up would exceed the maximum loan of '+money(maxLoan(l))+'.';return}
@@ -3371,6 +3380,9 @@ async function doClose(id){if(!need('l_close'))return;
 }
 async function markAuction(id){if(!need('au_mark'))return;
   const l=getLoan(id);
+  {const ns=noticeStatus(l);if(!ns.done){const why=ns.sent<ns.req?`Only ${ns.sent} of the ${ns.req} required notice${ns.req===1?'':'s'} ${ns.sent===1?'has':'have'} been sent.`:`The waiting period after the final notice runs until ${dmy(ns.until)}.`;
+    if(!can('admin')){await tell(why+'\n\nSend the notices first (Overdue & Auction › Send notice). An administrator can mark it for auction with a recorded reason.');return}
+    const r=await askText(why+'\n\nTo mark this loan for auction anyway, type the reason. It is saved with the loan.','Mark for auction','Reason');if(!r)return;l.auctionOverride={on:today(),by:curUser?curUser.username:'',reason:r}}}
   if(!isAuctionDue(l)&&!await ask(`This loan is only ${days(l.maturity,today())} days past maturity (policy: ${db.settings.auctionDays} days). Mark for auction anyway?`,'Mark for auction'))return;
   l.status='auction';l.auctionMarked=today();save();toast('Marked for auction');viewLoan(id);
 }
@@ -3426,7 +3438,7 @@ const slotMulti=s=>s==='no'||s==='na'||s==='ci'||s.startsWith('lo:');
 let pasteSlot=null,cePhoto=null,ciDocs=[],ciRemove=new Set(),camStream=null,camSlot=null;
 function photoBtns(slot){
   const S=esc(slot),m=slotMulti(slot);
-  return`<div class="tools" style="margin:2px 0 4px"><button type="button" class="sm" onclick="takePhoto('${S}')">Take photo</button><button type="button" class="sec sm" onclick="browsePhoto('${S}')">Browse file${m?'s':''}</button><button type="button" class="sec sm" onclick="armPaste('${S}')">Paste</button></div>`;
+  return`<div class="tools" style="margin:2px 0 4px"><button type="button" class="sm" onclick="takePhoto('${S}')">Take photo</button><button type="button" class="sec sm" onclick="browsePhoto('${S}')">Browse file${m?'s':''}</button><button type="button" class="sec sm" onclick="armPaste('${S}')">Paste</button>${isTouch()?'':`<button type="button" class="sec sm" onclick="phoneSnap('${S}')" title="Show a QR code, take the photo on your phone">📱 Phone camera</button>`}</div>`;
 }
 function fileInput(slot,capture){
   const i=document.createElement('input');i.type='file';i.accept='image/*';i.hidden=true;
@@ -3438,7 +3450,7 @@ function browsePhoto(slot){fileInput(slot,null)}
 function takePhoto(slot){if(isTouch())return fileInput(slot,'environment');openWebcam(slot)}
 async function openWebcam(slot){
   camSlot=slot;const m=$('#camModal');
-  m.innerHTML=`<div class="box" style="max-width:600px"><div style="display:flex;justify-content:space-between;gap:8px"><h3 style="margin:0">Take photo</h3><button class="sec sm" onclick="closeCam()">Close ✕</button></div><div id="camBody" style="margin-top:10px"><p>Opening the camera…</p></div></div>`;
+  m.innerHTML=`<div class="box" style="max-width:600px"><div style="display:flex;justify-content:space-between;gap:8px"><h3 style="margin:0">Take photo</h3><span class="tools" style="margin:0"><button class="sec sm" onclick="phoneSnap('${esc(slot)}')">📱 Use phone camera</button><button class="sec sm" onclick="closeCam()">Close ✕</button></span></div><div id="camBody" style="margin-top:10px"><p>Opening the camera…</p></div></div>`;
   m.style.display='flex';
   try{
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('unsupported');
@@ -3452,7 +3464,7 @@ async function openWebcam(slot){
   }catch(e){
     $('#camBody').innerHTML=`<p style="margin-top:0"><b>The webcam could not be opened.</b> Allow the camera for this page (the camera icon in the address bar), and check that a webcam is connected and not in use by another app.</p>
      <p style="color:var(--mut)">Take the picture with your computer's camera app (Windows: <b>Camera</b>, Mac: <b>Photo Booth</b>), then choose <b>Browse file</b> here, or copy the picture and press <b>Paste</b>. On a phone or tablet, <b>Take photo</b> opens the camera directly.</p>
-     <div class="tools"><button onclick="closeCam();browsePhoto('${esc(slot)}')">Browse file</button><button class="sec" onclick="closeCam();armPaste('${esc(slot)}')">Paste instead</button></div>`;
+     <div class="tools"><button onclick="phoneSnap('${esc(slot)}')">📱 Use phone camera</button><button class="sec" onclick="closeCam();browsePhoto('${esc(slot)}')">Browse file</button><button class="sec" onclick="closeCam();armPaste('${esc(slot)}')">Paste instead</button></div>`;
   }
 }
 function snapCam(){
@@ -3549,22 +3561,16 @@ function printReceipt(lid,tid){
   <tr><td>Amount: <b>${money(t.amount)}</b></td><td>${esc(t.note||'')} · ${esc(accName(t.acc||'a_cash'))}</td></tr>${t.type!=='topup'?`<tr><td>Towards interest: ${money(t.int)}</td><td>Penal: ${money(t.pen)} · Principal: ${money(t.prin)}</td></tr>`:''}
   <tr><td colspan="2">Principal outstanding after this: <b>${money(t.type==='close'?0:l.txns.filter(x=>x.date<=t.date).reduce((p,x)=>p+(x.type==='issue'||x.type==='topup'?x.amount:-x.prin),0))}</b></td></tr></table>${portalTicketBlock(c,false)}<br><br><div style="text-align:right">Authorised signatory</div>`,'receipt-'+l.no+'-'+t.date+'.html',{phone:c.phone,name:c.name,msg:receiptMsg(l,t),file:'Receipt '+l.no+' '+t.date+'.pdf',label:'receipt'});
 }
-function printNotice(id){
-  const l=getLoan(id),c=getCust(l.custId)||{},d=dues(l);
-  showDoc(`${head()}<h3>NOTICE OF OVERDUE GOLD LOAN</h3><p>Date: ${dmy(today())}</p><p>To,<br><b>${esc(c.name)}</b><br>${esc(c.addr)}</p>
-  <p>Your gold loan <b>${esc(l.no)}</b> dated ${dmy(l.date)} fell due on <b>${dmy(l.maturity)}</b> and remains unpaid.</p>
-  <table style="border-collapse:collapse"><tr><td>Principal</td><td>${money(d.prin)}</td></tr><tr><td>Interest</td><td>${money(d.int)}</td></tr><tr><td>Penal charges</td><td>${money(d.pen)}</td></tr><tr><td><b>Total due today</b></td><td><b>${money(d.total)}</b></td></tr></table>
-  <p>You are requested to pay the amount or renew the loan within <b>${db.settings.auctionDays} days</b>. Failing this, the pledged articles (${fmt(l.netWt)} g) may be sold by public auction and the proceeds applied to your dues.</p><br><div style="text-align:right">Authorised signatory</div>`,'overdue-notice-'+l.no+'.html');
-}
 
 /* ============ CUSTOMERS ============ */
 function customers(){
   const list=db.customers.slice().sort((a,b)=>String(a.name).localeCompare(b.name)),cq=String(state.custQ||'').trim().toLowerCase(),cqd=cq.replace(/\D/g,''),
     shown=cq?list.filter(c=>(c.name+' '+(c.idType||'')+' '+(c.idNo||'')+' '+(c.addr||'')).toLowerCase().includes(cq)||cqd.length>=3&&(String(c.phone||'').replace(/\D/g,'').includes(cqd)||String(c.idNo||'').replace(/\D/g,'').includes(cqd))):list;
-  return`<h2>Customers</h2><div class="tools"><button onclick="editCust()">+ Add customer</button></div>
+  if(state.custTab==='watch')return watchHTML();
+  return`<h2>Customers<span class="crumb"> › All customers</span></h2>${custTabs('all')}<div class="tools"><button onclick="editCust()">+ Add customer</button></div>
   <div class="tools" style="align-items:end"><div style="flex:1;min-width:200px"><label for="custQ">Search (name, phone, ID or address)</label><input id="custQ" value="${esc(state.custQ||'')}" oninput="state.custQ=this.value;clearTimeout(window.__cq);window.__cq=setTimeout(()=>{refresh();const x=$('#custQ');if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length)}},300)"></div><small style="color:var(--mut)">${list.length} customer${list.length===1?'':'s'}</small></div>
   <div class="card tw"><table><thead><tr><th>Customer</th><th></th><th class="n">Loans</th></tr></thead><tbody>${
-  shown.length?shown.map(c=>`<tr><td style="min-width:200px">${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b>${c.phone?` · <a href="tel:${esc(String(c.phone).replace(/[^\d+]/g,''))}">${esc(c.phone)}</a>`:''}
+  shown.length?shown.map(c=>`<tr><td style="min-width:200px">${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b>${watchBadge(c)}${c.phone?` · <a href="tel:${esc(String(c.phone).replace(/[^\d+]/g,''))}">${esc(c.phone)}</a>`:''}
     ${c.idNo||c.idType?`<br><small style="color:var(--mut)">${esc(c.idType)} ${esc(c.idNo)}</small>`:''}${kycMini(c)}${c.addr?`<br><small style="color:var(--mut)">${esc(c.addr)}</small>`:''}</td>
     <td class="nw"><button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button>${((c.docs||[]).length||c.kycQR)&&can('customer')?` <button class="sec sm" onclick="viewDocs('${esc(c.id)}')">Documents (${(c.docs||[]).length})</button>`:''}${can('admin')&&portalOn()?` <button class="sec sm" onclick="portalPinBox('${esc(c.id)}')">App PIN</button>`:''}</td>
     <td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td></tr>`).join(''):`<tr><td colspan="3" style="color:var(--mut)">${list.length?'No customer matches the search.':'No customers yet. Add one here or when you issue a loan.'}</td></tr>`}</tbody></table></div>`;
@@ -3578,7 +3584,7 @@ function editCust(id){if(!need('customer'))return;
   <div style="grid-column:1/-1"><span class="lab">Aadhaar verification</span><div id="ciKyc">${kycBadge(c)}</div><div class="tools" style="margin:4px 0"><button type="button" class="sm" onclick="takePhoto('cqr')">Scan Aadhaar QR</button><button type="button" class="sec sm" onclick="browsePhoto('cqr')">QR from file</button></div><div id="ciQrBox"></div><small style="color:var(--mut)">Scan the QR code on the Aadhaar card or e-Aadhaar. The app checks UIDAI's digital signature on this device; only the result is saved.</small></div>
   <div><label for="cDob">Date of birth</label><input type="date" id="cDob" max="${today()}" value="${esc(c.dob||'')}"></div>
   <div style="grid-column:1/-1"><label for="cAddr">Address</label><input id="cAddr" value="${esc(c.addr)}"></div></div>
-  <div id="cErr" class="err"></div><div class="tools"><button onclick="saveCust('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+  <div id="cErr" class="err"></div><div class="tools"><button onclick="saveCust('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button>${id&&can('watch_edit')?`<button class="sec" style="margin-left:auto" onclick="editWatch('','${esc(id)}')">${custWatchHits(c).length?'Watch list entry':'Add to watch list'}</button>`:''}</div>${id?(()=>{const H=custWatchHits(c);return H.length?`<div class="warn" style="margin-top:8px"><b>On the watch list:</b> ${H.map(w=>esc((w.level==='block'?'Blocked':'Warn')+(w.reason?' — '+w.reason:''))).join('; ')}</div>`:''})():''}`);
   ciRender();if(c.docs&&c.docs.length)ensurePhotos(docIds(c)).then(ciRender).catch(()=>{});
 }
 async function saveCust(id){if(!need('customer'))return;
@@ -3619,17 +3625,6 @@ async function viewDocs(id){if(!need('customer'))return;
 }
 
 /* ============ OVERDUE & AUCTION ============ */
-function overdue(){
-  const od=db.loans.filter(isOverdue).sort((a,b)=>a.maturity.localeCompare(b.maturity));
-  const au=db.loans.filter(l=>l.status==='auction');
-  const tab=state.ovTab;
-  return`<h2>Overdue &amp; Auction</h2><div class="tools"><button class="${tab==='over'?'':'sec'}" onclick="state.ovTab='over';refresh()">Overdue (${od.length})</button><button class="${tab==='auc'?'':'sec'}" onclick="state.ovTab='auc';refresh()">Marked for auction (${au.length})</button></div>
-  ${tab==='over'?`<div class="card tw"><table><thead><tr><th>Loan</th><th>Customer</th><th>Phone</th><th>Maturity</th><th class="n">Days overdue</th><th class="n">Total due</th><th>Action</th><th></th></tr></thead><tbody>${
-   od.length?od.map(l=>{const c=getCust(l.custId)||{},d=dues(l),el=isAuctionDue(l);return`<tr><td><b>${esc(l.no)}</b></td><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${dmy(l.maturity)}</td><td class="n">${days(l.maturity,today())}</td><td class="n">${fmt(d.total)}</td><td>${el?'<span class="b auction">Auction eligible</span>':'<span class="b over">Send notice</span>'}</td><td><button class="sec sm" onclick="viewLoan('${esc(l.id)}')">Open</button> <button class="sec sm" onclick="printNotice('${esc(l.id)}')">Notice</button></td></tr>`}).join(''):'<tr><td colspan="8" style="color:var(--mut)">No overdue loans.</td></tr>'}</tbody></table></div>`
-  :`<div class="card tw"><table><thead><tr><th>Loan</th><th>Customer</th><th class="n">Gold (g)</th><th class="n">Gold value</th><th class="n">Total due</th><th>Marked on</th><th></th></tr></thead><tbody>${
-   au.length?au.map(l=>{const c=getCust(l.custId)||{};return`<tr><td><b>${esc(l.no)}</b></td><td>${esc(c.name)}</td><td class="n">${fmt(l.netWt)}</td><td class="n">${fmt(l.value)}</td><td class="n">${fmt(dues(l).total)}</td><td>${dmy(l.auctionMarked)}</td><td><button class="sm" onclick="viewLoan('${esc(l.id)}')">Record sale</button></td></tr>`}).join(''):'<tr><td colspan="7" style="color:var(--mut)">No loans marked for auction.</td></tr>'}</tbody></table></div>`}
-  <small style="color:var(--mut)">Loans become "auction eligible" ${db.settings.auctionDays} days after maturity (change in Settings). Follow your local legal notice requirements before selling pledged gold.</small>`;
-}
 
 /* ============ ACCOUNTING ============ */
 // Every loan, repledge and manual voucher becomes a double-entry journal built on the fly from its records,
@@ -3646,7 +3641,7 @@ const DEFAULT_CHART=[
  ['intexp','5000','Interest Expense - Repledge Borrowings','expense',''],['salary','5010','Salaries & Wages','expense',''],
  ['rent','5020','Rent','expense',''],['office','5030','Office & Administrative Expenses','expense',''],
  ['power','5040','Electricity & Utilities','expense',''],['bankchg','5050','Bank Charges','expense',''],
- ['security','5060','Security & Insurance','expense',''],['loss','5070','Auction Loss & Bad Debts','expense',''],['deprexp','5080','Depreciation','expense','']];
+ ['security','5060','Security & Insurance','expense',''],['loss','5070','Auction Loss & Bad Debts','expense',''],['deprexp','5080','Depreciation','expense',''],['cashdiff','5090','Cash Short / Excess','expense','']];
 const TYPES=[['asset','Assets'],['liability','Liabilities'],['equity','Capital & Reserves'],['income','Income'],['expense','Expenses']];
 const DRSIDE=t=>t==='asset'||t==='expense';
 const SA=k=>'a_'+k;
@@ -3744,7 +3739,7 @@ function accounts(){
   if(!tabs.length)return'<div class="warn">Your login cannot open this page. Ask an administrator.</div>';
   const t=tabs.some(x=>x[0]===state.acTab)?state.acTab:tabs[0][0];
   const B=(k,l)=>`<button class="${t===k?'':'sec'}" onclick="state.acTab='${k}';refresh()">${l}</button>`;
-  return`<h2>Accounts<span class="crumb"> › ${esc((tabs.find(x=>x[0]===t)||[])[1]||'')}</span></h2><div class="tools subtabs">${tabs.map(x=>B(x[0],x[1])).join('')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():t==='stmt'?cbStatementHTML():t==='recon'?reconHTML():t==='close'?closingHTML():t==='fa'?faHTML():vouchHTML()}`;
+  return`<h2>Accounts<span class="crumb"> › ${esc((tabs.find(x=>x[0]===t)||[])[1]||'')}</span></h2><div class="tools subtabs">${tabs.map(x=>B(x[0],x[1])).join('')}</div>${t==='chart'?chartHTML():t==='parties'?partiesHTML():t==='prepaid'?prepaidHTML():t==='stmt'?cbStatementHTML():t==='recon'?reconHTML():t==='close'?closingHTML():t==='fa'?faHTML():t==='tally'?tallyHTML():vouchHTML()}`;
 }
 function chartHTML(){
   const bal=balances(today()),A=accts();
@@ -4467,7 +4462,7 @@ function setup(){
   return`<h2>Settings</h2>
   ${folderCard()}${usersCard()}${logoCard()}${qrCertCard()}
   <div class="card"><h3 style="margin-top:0">Today's gold rate</h3><div class="row"><div><label for="s_gold22">22K rate per gram (₹)</label><input id="s_gold22" type="number" step="0.01" value="${k22of(s.gold24)}" oninput="$('#s_gold24').value=(this.value*24/22)||''"></div>${f('gold24','24K gold rate per gram (₹)','number')}<div><label for="s_autoRate">Update automatically</label><select id="s_autoRate"><option value="1">Yes, from AKGSMA (akgsma.com)</option><option value="0" ${s.autoRate===false?'selected':''}>No, I type it</option></select></div></div><small style="color:var(--mut)">${(s.rateSrc||{}).date?`Last rate: 22K ₹${fmt((s.rateSrc||{}).k22||k22of(s.gold24))} for ${dmy(s.rateSrc.date)} (${s.rateSrc.src==='AKGSMA'?'AKGSMA':'typed by '+esc(s.rateSrc.by||'admin')}). `:''}A rate you type here is used for the rest of the day; the next day's AKGSMA rate replaces it.</small><br><small style="color:var(--mut)">Other karats are calculated automatically (22K = 22/24 of this rate). Update every morning. Loans keep the rate they were pledged at.</small></div>
-  <div class="card"><h3 style="margin-top:0">Standard loan policy</h3><div class="row">${f('rate','Month 1 interest % per month','number')}${f('rate2','Month 2 % (blank = same as before)','number')}${f('rate3','Months 3–6 %','number')}${f('rate4','After 6 months %','number')}${f('penalty','Extra penal % per month after maturity','number')}${f('ltv','Maximum LTV %','number')}${f('tenure','Default tenure (months)','number')}${f('auctionDays','Auction eligible after (days past maturity)','number')}<div><label for="s_intMode">Interest is charged by</label><select id="s_intMode"><option value="week" ${(s.intMode||'week')==='week'?'selected':''}>Full weeks (every started week; 4 weeks = 1 month)</option><option value="day" ${s.intMode==='day'?'selected':''}>Exact days (30 days = 1 month)</option></select></div>${''}${f('feeDefault','Default processing fee (₹)','number')}</div></div>
+  <div class="card"><h3 style="margin-top:0">Standard loan policy</h3><div class="row">${f('rate','Month 1 interest % per month','number')}${f('rate2','Month 2 % (blank = same as before)','number')}${f('rate3','Months 3–6 %','number')}${f('rate4','After 6 months %','number')}${f('penalty','Extra penal % per month after maturity','number')}${f('ltv','Maximum LTV %','number')}${f('tenure','Default tenure (months)','number')}${f('auctionDays','Auction eligible after (days past maturity)','number')}${f('noticeCount','Notices to send before auction','number')}${f('noticeWait','Days to wait after the final notice','number')}<div><label for="s_intMode">Interest is charged by</label><select id="s_intMode"><option value="week" ${(s.intMode||'week')==='week'?'selected':''}>Full weeks (every started week; 4 weeks = 1 month)</option><option value="day" ${s.intMode==='day'?'selected':''}>Exact days (30 days = 1 month)</option></select></div>${''}${f('feeDefault','Default processing fee (₹)','number')}</div></div>
   ${schemesHTML()}<div class="card"><h3 style="margin-top:0">Storage locations</h3><label for="s_locations">One location per line (safe, locker, branch)</label><textarea id="s_locations" rows="4">${esc(s.locations)}</textarea></div>
   <div class="card"><h3 style="margin-top:0">Company &amp; numbering</h3><div class="row">${f('company','Company name')}${f('phone','Phone')}${f('licence','Licence / registration no')}${f('prefix','Loan number prefix')}${f('nextNo','Next loan number','number')}${f('autoLogout','Log out after minutes without use (0 = never)','number')}<div style="grid-column:1/-1"><label for="s_address">Address</label><input id="s_address" value="${esc(s.address)}"></div></div></div>
   <div class="tools"><button onclick="saveSettings()">Save settings</button></div>
@@ -4475,21 +4470,22 @@ function setup(){
    <p style="color:var(--mut);margin-top:0">The data file is backed up automatically each day into the <b>backups</b> folder.${s.lastBackup?` Last backup: <b>${dmy(s.lastBackup)}</b>.`:''} The buttons below save extra copies into the <b>exports</b> folder, for example to send to your accountant.</p>
    <div class="tools"><button onclick="saveBackupNow()">Save a backup now</button><button class="sec" onclick="exportBackup(true)">Backup with photos (one file)</button><button class="sec" onclick="exportExcel()">Export to Excel</button></div>
    <small style="color:var(--mut);display:block">The <b>Excel</b> file has one sheet each for customers, loans, items, transactions, stock movements, vouchers, accounts, trial balance and repledges. It cannot be imported back. To restore, use a backup (.json) file below, or copy one from <b>backups</b> over <b>gold-loan-data.json</b>.</small>
+   ${restoreCard()}
    <h3>Import from a backup file</h3>
    <p style="color:var(--mut);margin-top:0">Use this to bring in a backup file, for example from the Claude version or the first single-device version. Records are added or updated by their ID; nothing is deleted, so importing the same file twice is safe.</p>
    <input type="file" id="imp" accept=".json" onchange="importBackup(this.files[0]);this.value=''"><div id="impMsg" style="margin-top:8px"></div></div>
   <div class="card" id="installCard">${installCardInner()}</div>
   <div class="card" id="portalCard">${portalCardInner()}</div>
-  <div class="card"><h3 style="margin-top:0">App version</h3><p style="margin:0">You are using the version of <b>${esc(APP_BUILD)}</b>.${WEB?` <button class="sec sm" onclick="checkUpdate().then(()=>toast(newBuild?'A newer version is available':'This is the latest version'))">Check for a newer version</button>`:''}</p></div>
+  <div class="card"><h3 style="margin-top:0">App version</h3><p style="margin:0">You are using the version of <b>${esc(APP_BUILD)}</b>.${true?` <button class="sec sm" onclick="checkUpdate().then(()=>toast(newBuild?'A newer version is available':'This is the latest version'))">Check for a newer version</button>`:''}</p></div>
   <div class="card"><h3 style="margin-top:0">Using on other computers</h3><p style="color:var(--mut);margin:0">Several computers can use the same data at the same time. On each one, open this app file in Chrome or Edge and choose the shared folder <b>OneDrive › ${esc(SHARED.name)}</b> (the app shows staff the steps). Each computer takes in the others' changes every few seconds and combines its own changes with theirs when it saves. If two computers change the same loan, or give out the same loan number, at the same moment, the app sorts it out and shows a notice at the top of the screen.</p></div>`;
 }
 function saveSettings(){if(!need('admin'))return;
-  const g0=db.settings.gold24;const s=db.settings,num=['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','feeDefault','nextNo','autoLogout'];
-  ['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','feeDefault','company','phone','licence','prefix','nextNo','autoLogout','address','locations'].forEach(k=>{
+  const g0=db.settings.gold24;const s=db.settings,num=['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','noticeCount','noticeWait','feeDefault','nextNo','autoLogout'];
+  ['gold24','rate','rate2','rate3','rate4','penalty','ltv','tenure','auctionDays','noticeCount','noticeWait','feeDefault','company','phone','licence','prefix','nextNo','autoLogout','address','locations'].forEach(k=>{
     let v=$('#s_'+k).value;if(num.includes(k)){v=parseFloat(v);if(!(v>=0))v=DEF[k]}s[k]=v});
   s.intMode=$('#s_intMode').value==='day'?'day':'week';s.autoRate=$('#s_autoRate').value!=='0';
   if(s.gold24!==g0)s.rateSrc={date:today(),k22:k22of(s.gold24),manual:true,by:curUser?curUser.username:'',at:new Date().toISOString()};
-  if(s.ltv>100)s.ltv=100;s.tenure=Math.max(1,Math.round(s.tenure));s.nextNo=Math.max(1,Math.round(s.nextNo));
+  if(s.ltv>100)s.ltv=100;s.tenure=Math.max(1,Math.round(s.tenure));s.nextNo=Math.max(1,Math.round(s.nextNo));s.noticeCount=Math.round(s.noticeCount);s.noticeWait=Math.round(s.noticeWait);
   save();toast('Settings saved');route();
 }
 async function exportBackup(withPhotos){if(!need('x_backup'))return;
@@ -4538,7 +4534,412 @@ async function importBackup(f){if(!need('admin'))return;
   }catch(e){say('Import stopped: '+((e&&e.message)||e)+'. What was imported so far is kept; run it again to finish.');save()}
 }
 
-const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,hr,accounts,reports,setup};
+/* ============ SMALL DIALOGS ============ */
+function tell(msg,ok){return new Promise(res=>{const m=$('#cmodal');m.innerHTML=`<div class="box small"><p style="margin-top:0;white-space:pre-line">${esc(msg)}</p><div class="tools"><button id="cOk">${esc(ok||'OK')}</button></div></div>`;m.style.display='flex';$('#cOk').onclick=()=>{m.style.display='none';m.innerHTML='';res(true)};$('#cOk').focus()})}
+function askText(msg,ok,lab){return new Promise(res=>{const m=$('#cmodal');m.innerHTML=`<div class="box small"><p style="margin-top:0;white-space:pre-line">${esc(msg)}</p><label for="cTxt">${esc(lab||'Reason')}</label><textarea id="cTxt" rows="3"></textarea><div class="tools"><button id="cOk" disabled>${esc(ok||'Confirm')}</button><button class="sec" id="cNo">Cancel</button></div></div>`;m.style.display='flex';
+  const done=v=>{m.style.display='none';m.innerHTML='';res(v)},tx=$('#cTxt');tx.oninput=()=>{$('#cOk').disabled=!tx.value.trim()};$('#cOk').onclick=()=>done(tx.value.trim()||null);$('#cNo').onclick=()=>done(null);tx.focus()})}
+const nowLocal=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`};
+const meName=()=>curUser?curUser.username:'';
+
+/* ============ CHANGE HISTORY (audit log) ============ */
+// Every save compares the records with how they looked at the last save and writes one entry per changed record:
+// who, when, what. Changes that arrive from another computer are taken as the new starting point, so they are
+// never put under this computer's user (the other computer records them itself).
+const AUD_SKIP=new Set(['_u','_by']),AUD_SECRET=/^(hash|salt|pw|pwd|pass|password|pin|pinhash|recovery|token|secret|synckey|key)$/i;
+const AUD_SET_SKIP=new Set(['lastBackup','nextNo','gold24','rateSrc','rateAt','lastVerified','putStamp','lastRestoreTest']),AUD_SET_HIDE=new Set(['recovery','portal','qrCerts','logo']);
+const AUD_NAME={customers:'Customer',loans:'Loan',cash:'Cash entry',accounts:'Account',vouchers:'Voucher',schemes:'Scheme',repledges:'Repledge',users:'User',alerts:'Alert',parties:'Party',prepaids:'Prepaid expense',recon:'Bank reconciliation',locks:'Month lock',fixedassets:'Fixed asset',employees:'Employee',attendance:'Attendance',payroll:'Payroll',advances:'Salary advance',tallies:'Cash tally',watch:'Watch list',settings:'Settings'};
+const AUD_FIELD={custId:'Customer',principal:'Principal',rate:'Interest rate',rates:'Interest rates',status:'Status',maturity:'Maturity',date:'Date',no:'Number',name:'Name',phone:'Phone',addr:'Address',idType:'ID type',idNo:'ID number',dob:'Date of birth',items:'Items',txns:'Entries',photos:'Photos',photo:'Photo',docs:'Documents',packet:'Packet',loc:'Location',moves:'Movements',lines:'Lines',narr:'Narration',amount:'Amount',perms:'Permissions',role:'Role',active:'Active',netWt:'Net weight',value:'Loan value',notices:'Notices',kycQR:'Aadhaar verification',edits:'Edit history',rp:'Repledge',auctionMarked:'Marked for auction',code:'Code',type:'Type',open:'Opening balance',noPost:'Closed for entries',parent:'Main account',username:'Login name',tenure:'Tenure',scheme:'Scheme',schemeId:'Scheme',fee:'Fee',note:'Note',counted:'Counted',book:'Book balance',diff:'Difference',level:'Level',reason:'Reason',kind:'Kind',auctionOverride:'Auction without notices'};
+const audLab=k=>AUD_FIELD[k]||String(k).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./,c=>c.toUpperCase());
+const audJ=o=>{try{return JSON.stringify(o,(k,v)=>k&&AUD_SKIP.has(k)?undefined:v)}catch(e){return''}};
+let audShadow=null;
+const audRecs=c=>maps[c]?[...maps[c].entries()]:(db[c]||[]).map(o=>[o.id,o]);
+function auditBase(){if(!db||!db.settings)return;const m=new Map();for(const c of COLS)if(c!=='audit')for(const [id,o] of audRecs(c))m.set(c+'/'+id,audJ(o));for(const k of Object.keys(db.settings))m.set('settings/'+k,audJ(db.settings[k]));audShadow=m}
+function audVal(v){
+  if(v===undefined||v===null||v==='')return'';if(v===true)return'Yes';if(v===false)return'No';
+  if(typeof v==='number')return v.toLocaleString('en-IN');
+  if(typeof v==='string'){if(/^data:/.test(v))return'(picture)';if(/^\d{4}-\d{2}-\d{2}$/.test(v))return dmy(v);return v.length>80?v.slice(0,78)+'…':v}
+  if(Array.isArray(v))return v.length+' item'+(v.length===1?'':'s');
+  const s=audEl(v);return s.length>90?s.slice(0,88)+'…':s;
+}
+function audEl(e){
+  if(e===null||typeof e!=='object')return audVal(e);const P=[];
+  if(e.type||e.kind)P.push(e.type||e.kind);if(e.date)P.push(dmy(e.date));
+  const amt=e.amount!=null?e.amount:e.amt;if(amt!=null&&amt!=='')P.push('₹'+(+amt||0).toLocaleString('en-IN'));
+  if(e.a){P.push(accName(e.a));if(+e.dr)P.push('Dr '+(+e.dr).toLocaleString('en-IN'));if(+e.cr)P.push('Cr '+(+e.cr).toLocaleString('en-IN'))}
+  const t=e.desc||e.name||e.note||e.narr||e.to||e.loc||'';if(t)P.push(String(t).slice(0,40));
+  if(e.net!=null&&e.net!=='')P.push(e.net+' g');if(e.karat)P.push(e.karat+'K');
+  if(!P.length){const j=audJ(e)||'';return j.length>60?j.slice(0,58)+'…':j}return P.join(' ');
+}
+function audChanges(a,b){
+  const ch=[];
+  if(!a||!b){const o=a||b;if(!o||typeof o!=='object')return ch;
+    for(const k of Object.keys(o)){if(k==='id'||AUD_SKIP.has(k)||AUD_SECRET.test(k)||o[k]==null||o[k]===''||(Array.isArray(o[k])&&!o[k].length))continue;const v=audVal(o[k]);if(v)ch.push(a?[audLab(k),v,'']:[audLab(k),'',v]);if(ch.length>=8)break}return ch}
+  for(const k of new Set([...Object.keys(a),...Object.keys(b)])){
+    if(AUD_SKIP.has(k))continue;const x=a[k],y=b[k];if(audJ(x)===audJ(y))continue;
+    if(AUD_SECRET.test(k)){ch.push([audLab(k),'','(changed)']);continue}
+    if(Array.isArray(x)||Array.isArray(y)){
+      const X=Array.isArray(x)?x:[],Y=Array.isArray(y)?y:[],JX=X.map(audJ),JY=Y.map(audJ),SX=new Set(JX),SY=new Set(JY);
+      const rem=X.filter((e,i)=>!SY.has(JX[i])),add=Y.filter((e,i)=>!SX.has(JY[i]));
+      const L=A=>A.slice(0,3).map(audEl).join('; ')+(A.length>3?` (+${A.length-3} more)`:'');
+      ch.push([audLab(k),rem.length?L(rem):'',add.length?L(add):(rem.length?'(removed)':'')]);
+    }else if(x&&y&&typeof x==='object'&&typeof y==='object'){
+      for(const kk of new Set([...Object.keys(x),...Object.keys(y)]))if(!AUD_SKIP.has(kk)&&audJ(x[kk])!==audJ(y[kk]))ch.push([audLab(k)+' › '+audLab(kk),AUD_SECRET.test(kk)?'':audVal(x[kk]),AUD_SECRET.test(kk)?'(changed)':audVal(y[kk])]);
+    }else{const vx=audVal(x),vy=audVal(y);if(vx!==vy)ch.push([audLab(k),vx,vy])}
+    if(ch.length>=14)break;
+  }
+  return ch;
+}
+function audLabel(c,o){if(!o)return'';try{
+  if(c==='loans'){const cu=getCust(o.custId);return(o.no||'')+(cu?' · '+cu.name:'')}
+  if(c==='vouchers')return(o.no||'')+(o.narr?' · '+String(o.narr).slice(0,40):'');
+  if(c==='accounts')return((o.code||'')+' '+(o.name||'')).trim();
+  if(c==='users')return o.username||o.name||'';
+  if(c==='tallies')return dmy(o.date)+' · '+accName(o.acc);
+  if(c==='watch')return o.kind==='customer'?((getCust(o.custId)||{}).name||o.value||''):(o.value||'');
+  if(c==='attendance'||c==='payroll'||c==='advances'){const e=maps.employees&&maps.employees.get(o.emp||o.empId);return[(e&&e.name)||'',o.date||o.month||''].filter(Boolean).join(' · ')}
+  return String(o.name||o.no||o.title||o.desc||o.date||String(o.id||'').slice(0,8));
+}catch(e){return''}}
+function auditDiff(){
+  if(!audShadow){auditBase();return}
+  const by=meName()||'system',at=nowLocal(),out=[],seen=new Set();
+  for(const c of COLS){if(c==='audit')continue;
+    for(const [id,o] of audRecs(c)){const k=c+'/'+id;seen.add(k);const j=audJ(o),old=audShadow.get(k);if(old===j)continue;audShadow.set(k,j);
+      const ob=old===undefined?null:JSON.parse(old),ch=audChanges(ob,o);if(ob&&!ch.length)continue;
+      out.push({id:uid(),at,by,col:c,rid:id,act:ob?'edit':'add',lab:audLabel(c,o),ch})}}
+  for(const k of [...audShadow.keys()]){if(k.startsWith('settings/')||seen.has(k))continue;const i=k.indexOf('/'),c=k.slice(0,i),id=k.slice(i+1),ob=JSON.parse(audShadow.get(k));audShadow.delete(k);
+    out.push({id:uid(),at,by,col:c,rid:id,act:'del',lab:audLabel(c,ob),ch:audChanges(ob,null)})}
+  const S=db.settings||{},sc=[];
+  for(const k of new Set([...Object.keys(S),...[...audShadow.keys()].filter(x=>x.startsWith('settings/')).map(x=>x.slice(9))])){
+    const j=audJ(S[k]),old=audShadow.get('settings/'+k);if(j===old)continue;if(j===undefined)audShadow.delete('settings/'+k);else audShadow.set('settings/'+k,j);
+    if(AUD_SET_SKIP.has(k))continue;const hide=AUD_SET_HIDE.has(k);sc.push([audLab(k),hide?'':audVal(old===undefined?undefined:JSON.parse(old)),hide?'(changed)':audVal(S[k])])}
+  if(sc.length)out.push({id:uid(),at,by,col:'settings',rid:'settings',act:'edit',lab:'Settings',ch:sc.slice(0,20)});
+  for(const e of out)addDoc('audit',e);
+}
+{const _save=save;save=function(){try{if(boot==='ready')auditDiff()}catch(e){console.error('audit',e)}return _save.apply(this,arguments)}}
+{const _ad=applyData;applyData=function(){const r=_ad.apply(this,arguments);try{auditBase()}catch(e){}return r}}
+{const _mi=mergeIn;mergeIn=function(){const r=_mi.apply(this,arguments);try{auditBase()}catch(e){}return r}}
+function auditFor(col,id){state.audRec=col+'/'+id;state.audQ='';state.audUser='';state.audCol='';state.audFrom='';state.audTo='';closeModal();if(curPage()==='audit')route();else location.hash='audit'}
+function auditRows(){
+  const F=state.audFrom||'',T=state.audTo||'',U=state.audUser||'',C=state.audCol||'',A=state.audAct||'',q=String(state.audQ||'').trim().toLowerCase(),R=state.audRec||'';
+  return(db.audit||[]).filter(e=>{const d=String(e.at).slice(0,10);if(F&&d<F||T&&d>T||U&&e.by!==U||C&&e.col!==C||A&&e.act!==A)return false;if(R&&e.col+'/'+e.rid!==R)return false;
+    if(q){const s=(e.lab+' '+e.by+' '+(AUD_NAME[e.col]||e.col)+' '+(e.ch||[]).map(x=>x.join(' ')).join(' ')).toLowerCase();if(!s.includes(q))return false}return true}).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+}
+const AUD_ACT={add:['Added','active'],edit:['Changed','auction'],del:['Deleted','over']};
+function auditPage(){
+  if(!can('audit_view'))return'<div class="warn">Your login cannot open the change history. Ask an administrator.</div>';
+  const all=db.audit||[],rows=auditRows(),lim=state.audLim||200,users=[...new Set(all.map(e=>e.by))].sort(),cols=[...new Set(all.map(e=>e.col))].sort((a,b)=>(AUD_NAME[a]||a).localeCompare(AUD_NAME[b]||b));
+  const sel=(id,k,opts,lab)=>`<div><label for="${id}">${lab}</label><select id="${id}" onchange="state.${k}=this.value;state.audLim=200;refresh()"><option value="">All</option>${opts.map(([v,l])=>`<option value="${esc(v)}" ${state[k]===v?'selected':''}>${esc(l)}</option>`).join('')}</select></div>`;
+  const R=state.audRec,rl=R?(()=>{const i=R.indexOf('/'),c=R.slice(0,i),o=maps[c]&&maps[c].get(R.slice(i+1));return(AUD_NAME[c]||c)+' '+(audLabel(c,o)||(all.find(e=>e.col+'/'+e.rid===R)||{}).lab||'')})():'';
+  return`<h2>Change history</h2>
+  <p style="color:var(--mut);margin-top:0">Every change saved on any computer or phone: who made it, when, and what changed. Entries cannot be edited or deleted.</p>
+  ${R?`<div class="warn" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span>Showing only <b>${esc(rl)}</b></span><button class="sec sm" onclick="state.audRec='';refresh()">Show all records</button></div>`:''}
+  <div class="row" style="align-items:end"><div><label for="audFrom">From</label><input type="date" id="audFrom" value="${esc(state.audFrom||'')}" onchange="state.audFrom=this.value;refresh()"></div><div><label for="audTo">To</label><input type="date" id="audTo" value="${esc(state.audTo||'')}" onchange="state.audTo=this.value;refresh()"></div>
+   ${sel('audUser','audUser',users.map(u=>[u,u]),'User')}${sel('audCol','audCol',cols.map(c=>[c,AUD_NAME[c]||c]),'Record type')}${sel('audAct','audAct',[['add','Added'],['edit','Changed'],['del','Deleted']],'Action')}
+   <div><label for="audQ">Search</label><input id="audQ" value="${esc(state.audQ||'')}" placeholder="Loan no, name, amount…" oninput="state.audQ=this.value;clearTimeout(window.__aq);window.__aq=setTimeout(()=>{refresh();const x=$('#audQ');if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length)}},300)"></div></div>
+  <div class="tools"><small style="color:var(--mut);align-self:center">${rows.length} change${rows.length===1?'':'s'}${rows.length>lim?`, showing the newest ${lim}`:''}</small><button class="sec sm" onclick="auditCSV()">Export to Excel (CSV)</button></div>
+  <div class="card tw"><table id="audT"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Record</th><th>What changed</th></tr></thead><tbody>${
+   rows.length?rows.slice(0,lim).map(e=>{const [al,ac]=AUD_ACT[e.act]||[e.act,'closed'];return`<tr><td class="nw">${dmy(String(e.at).slice(0,10))}<br><small style="color:var(--mut)">${esc(String(e.at).slice(11,16))}</small></td><td>${esc(e.by)}</td><td><span class="b ${ac}">${al}</span></td>
+    <td style="min-width:150px;white-space:normal"><small style="color:var(--mut)">${esc(AUD_NAME[e.col]||e.col)}</small><br><b>${esc(e.lab||'')}</b>${!R&&e.col!=='settings'?`<br><a href="javascript:void 0" onclick="auditFor('${esc(e.col)}','${esc(e.rid)}')"><small>history of this record</small></a>`:''}</td>
+    <td style="white-space:normal;min-width:260px">${(e.ch||[]).map(([f,o,n])=>`<div><b>${esc(f)}</b>: ${o?`<s style="color:var(--mut)">${esc(o)}</s> → `:''}${esc(n||'')}</div>`).join('')||'<small style="color:var(--mut)">—</small>'}</td></tr>`}).join(''):`<tr><td colspan="5" style="color:var(--mut)">${all.length?'No change matches the filters.':'No changes recorded yet. Changes are recorded from now on.'}</td></tr>`}</tbody></table></div>
+  ${rows.length>lim?`<div class="tools"><button class="sec" onclick="state.audLim=${lim+300};refresh()">Show more</button></div>`:''}`;
+}
+function auditCSV(){const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const L=[['Date','Time','User','Action','Record type','Record','Field','Old value','New value'].map(q).join(',')];
+  for(const e of auditRows()){const base=[String(e.at).slice(0,10),String(e.at).slice(11,19),e.by,(AUD_ACT[e.act]||[e.act])[0],AUD_NAME[e.col]||e.col,e.lab];const C=(e.ch&&e.ch.length)?e.ch:[['','','']];for(const c of C)L.push([...base,...c].map(q).join(','))}
+  download('change-history-'+today()+'.csv',new Blob(['\ufeff'+L.join('\r\n')],{type:'text/csv'}));
+}
+
+/* ============ DAY-END CASH TALLY ============ */
+const DENOMS=[['n2000',2000,'₹2000 note'],['n500',500,'₹500 note'],['n200',200,'₹200 note'],['n100',100,'₹100 note'],['n50',50,'₹50 note'],['n20',20,'₹20 note'],['n10',10,'₹10 note'],['c20',20,'₹20 coin'],['c10',10,'₹10 coin'],['c5',5,'₹5 coin'],['c2',2,'₹2 coin'],['c1',1,'₹1 coin']];
+const tallyAccts=()=>{const L=cbAccts(),c=L.filter(a=>a.kind==='cash');return c.length?c:L};
+function tallyBook(D,A,ex){let b=r2(balances(D).get(A)||0);if(ex&&ex.vid){const v=maps.vouchers.get(ex.vid);if(v)for(const x of v.lines)if(x.a===A)b=r2(b-(+x.dr||0)+(+x.cr||0))}return b}
+function tallyDay(D,A,ex){const ov=ex&&ex.vid&&maps.vouchers.get(ex.vid),open=r2(balances(dayBefore(D)).get(A)||0),E=entriesFor(A,D,D).filter(x=>!(ov&&x.ref===ov.no));
+  return{open,rin:r2(E.reduce((s,x)=>s+(+x.dr||0),0)),rout:r2(E.reduce((s,x)=>s+(+x.cr||0),0)),n:E.length}}
+function tallyHTML(){
+  const L=tallyAccts();if(!L.length)return'<p>No cash ledger yet.</p>';
+  const A=L.some(a=>a.id===state.tlAcc)?state.tlAcc:L[0].id,D=state.tlDate||today(),ex=(db.tallies||[]).find(t=>t.date===D&&t.acc===A),book=tallyBook(D,A,ex),dy=tallyDay(D,A,ex),den=(ex&&ex.den)||{};
+  const hist=(db.tallies||[]).slice().sort((a,b)=>b.date.localeCompare(a.date)||accName(a.acc).localeCompare(accName(b.acc))).slice(0,60);
+  const vc=(ex&&ex.vid&&maps.vouchers.get(ex.vid))||null,mayPost=can('ac_vch');
+  return`<p style="color:var(--mut);margin-top:0">Count the cash at closing time. The software compares it with the cash book and records any shortage or excess.</p>
+  <div class="row"><div><label for="tlDate">Date</label><input type="date" id="tlDate" value="${D}" max="${today()}" onchange="state.tlDate=this.value;refresh()"></div>
+   <div><label for="tlAcc">Cash ledger</label><select id="tlAcc" onchange="state.tlAcc=this.value;refresh()">${L.map(a=>`<option value="${esc(a.id)}" ${a.id===A?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div></div>
+  ${ex?`<div class="warn" style="background:#e9f6ef;border-color:#9fd6b8"><b>Tally saved</b> by ${esc(ex.by||'')} at ${esc(String(ex.at||'').slice(11,16))}${vc?` · difference posted as voucher <b>${esc(vc.no)}</b>`:''}. You can correct it and save again. <button class="sec sm" onclick="printTally('${esc(ex.id)}')">Print day-end report</button></div>`:''}
+  <div class="dgrid"><div class="card tw"><table id="tlDen"><thead><tr><th>Denomination</th><th class="n" style="width:110px">Count</th><th class="n">Amount</th></tr></thead><tbody>
+   ${DENOMS.map(([k,v,l])=>`<tr><td>${l}</td><td class="n"><input type="number" min="0" step="1" inputmode="numeric" id="tl_${k}" data-v="${v}" value="${den[k]||''}" oninput="tlCalc()" style="width:100px;text-align:right"></td><td class="n" id="tla_${k}">${den[k]?fmt(den[k]*v):''}</td></tr>`).join('')}
+   </tbody><tfoot><tr><th>Total counted</th><th class="n" id="tlPcs"></th><th class="n" id="tlCounted">—</th></tr></tfoot></table></div>
+  <div class="card"><table style="width:100%"><tbody>
+   <tr><td>Opening balance (${dmy(dayBefore(D))} closing)</td><td class="n">${fmt(dy.open)}</td></tr><tr><td>Receipts today (${dy.n} entr${dy.n===1?'y':'ies'})</td><td class="n">${fmt(dy.rin)}</td></tr><tr><td>Payments today</td><td class="n">${fmt(dy.rout)}</td></tr>
+   <tr><td><b>Cash as per books</b></td><td class="n"><b id="tlBook" data-v="${book}">${fmt(book)}</b></td></tr><tr><td><b>Cash counted</b></td><td class="n"><b id="tlCnt2">—</b></td></tr>
+   <tr><td><b>Difference</b></td><td class="n"><b id="tlDiff">—</b></td></tr></tbody></table>
+   <label for="tlNote">Note (reason for any difference)</label><textarea id="tlNote" rows="2">${esc((ex&&ex.note)||'')}</textarea>
+   ${mayPost?`<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:500"><input type="checkbox" id="tlPost" style="width:auto" ${!ex||ex.vid?'checked':''}> Post any difference to "Cash Short / Excess" so the cash book matches the count</label>`:''}
+   <p id="tlErr" style="color:var(--red)"></p><div class="tools"><button onclick="saveTally()">${ex?'Save changes':'Save tally'}</button></div></div></div>
+  <h3>Earlier tallies</h3><div class="card tw"><table><thead><tr><th>Date</th><th>Ledger</th><th class="n">Books</th><th class="n">Counted</th><th class="n">Difference</th><th>By</th><th></th></tr></thead><tbody>${
+   hist.length?hist.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(accName(t.acc))}</td><td class="n">${fmt(t.book)}</td><td class="n">${fmt(t.counted)}</td><td class="n" style="color:${t.diff<0?'var(--red)':t.diff>0?'#087443':'inherit'}">${t.diff?(t.diff>0?'+':'')+fmt(t.diff):'Tallied'}</td><td>${esc(t.by||'')}</td><td class="nw"><button class="sec sm" onclick="state.tlDate='${t.date}';state.tlAcc='${esc(t.acc)}';refresh()">Open</button> <button class="sec sm" onclick="printTally('${esc(t.id)}')">Print</button></td></tr>`).join(''):'<tr><td colspan="7" style="color:var(--mut)">No tally saved yet.</td></tr>'}</tbody></table></div>`;
+}
+const tlRead=()=>{const den={};let tot=0,pcs=0;for(const [k,v] of DENOMS){const el=$('#tl_'+k);const n=Math.max(0,Math.floor(+((el&&el.value)||0)));if(n){den[k]=n;tot+=n*v;pcs+=n}}return{den,tot:r2(tot),pcs}};
+function tlCalc(){const {den,tot,pcs}=tlRead();for(const [k,v] of DENOMS){const c=$('#tla_'+k);if(c)c.textContent=den[k]?fmt(den[k]*v):''}
+  const book=+(($('#tlBook')||{}).dataset||{}).v||0,d=r2(tot-book),df=$('#tlDiff');$('#tlCounted').textContent=fmt(tot);$('#tlCnt2').textContent=fmt(tot);$('#tlPcs').textContent=pcs?pcs+' pcs':'';
+  if(df){df.textContent=d===0?'Tallied ✓':(d>0?'Excess +':'Short ')+fmt(Math.abs(d));df.style.color=d===0?'#087443':'var(--red)'}}
+function nextVoucherNo(type){const pre=VT[type][0],nums=db.vouchers.filter(v=>v.type===type).map(v=>parseInt(String(v.no).replace(/\D/g,''))||0);return pre+'-'+String((nums.length?Math.max(...nums):0)+1).padStart(4,'0')}
+async function saveTally(){if(!need('cash_tally'))return;
+  const e=m=>{$('#tlErr').textContent=m};if(boot!=='ready'||unconfirmed)return e('Still connecting to the database. Try again in a moment.');
+  const D=$('#tlDate').value||today(),A=$('#tlAcc').value;if(D>today())return e('The date cannot be in the future.');
+  const {den,tot}=tlRead();if(!Object.keys(den).length&&!await ask('No notes or coins entered. Save the cash as zero?','Save as zero'))return;
+  let ex=(db.tallies||[]).find(t=>t.date===D&&t.acc===A);const book=tallyBook(D,A,ex),diff=r2(tot-book),note=$('#tlNote').value.trim(),post=!!($('#tlPost')&&$('#tlPost').checked);
+  if(diff&&!note&&!await ask(`The cash is ${diff<0?'short by':'more by'} ${money(Math.abs(diff))}. Save without a note?`,'Save'))return;
+  const oldV=ex&&ex.vid&&maps.vouchers.get(ex.vid),wantV=post&&diff!==0;
+  if((oldV||wantV)&&!await lockGuard(D,'cash tally voucher'))return;
+  if(oldV){maps.vouchers.delete(oldV.id);db.vouchers=[...maps.vouchers.values()]}
+  let vid='';
+  if(wantV){seedChart();ensureAP();const cd=SA('cashdiff'),amt=Math.abs(diff),lines=diff<0?[{a:cd,dr:amt,cr:0},{a:A,dr:0,cr:amt}]:[{a:A,dr:amt,cr:0},{a:cd,dr:0,cr:amt}];
+    const v={id:oldV?oldV.id:uid(),no:oldV?oldV.no:nextVoucherNo('journal'),type:'journal',date:D,narr:`Cash ${diff<0?'short':'excess'} at day-end tally ${dmy(D)}${note?' — '+note:''}`,lines,att:[],by:meName(),tally:1};addDoc('vouchers',v);vid=v.id}
+  const rec={id:ex?ex.id:uid(),date:D,acc:A,book,den,counted:tot,diff,note,by:meName(),at:nowLocal(),vid};
+  addDoc('tallies',rec);save();toast(diff?`Tally saved: cash ${diff<0?'short':'excess'} ${money(Math.abs(diff))}`:'Tally saved: cash matches the books');refresh();
+}
+function printTally(id){const t=maps.tallies.get(id);if(!t)return;const v=t.vid&&maps.vouchers.get(t.vid),dy=tallyDay(t.date,t.acc,t);
+  showDoc(`${head()}<h3 style="text-align:center">DAY-END CASH TALLY · ${dmy(t.date)}</h3><p>Ledger: <b>${esc(accName(t.acc))}</b> &nbsp; Counted by: <b>${esc(t.by||'')}</b> at ${esc(String(t.at||'').slice(11,16))}</p>
+  <table style="width:100%;border-collapse:collapse" border="1" cellpadding="5"><tr><th style="text-align:left">Denomination</th><th>Count</th><th style="text-align:right">Amount (₹)</th></tr>
+  ${DENOMS.filter(([k])=>t.den&&t.den[k]).map(([k,val,l])=>`<tr><td>${l}</td><td style="text-align:center">${t.den[k]}</td><td style="text-align:right">${fmt(t.den[k]*val)}</td></tr>`).join('')||'<tr><td colspan="3">No cash</td></tr>'}
+  <tr><th style="text-align:left" colspan="2">Total counted</th><th style="text-align:right">${fmt(t.counted)}</th></tr></table><br>
+  <table style="width:100%;border-collapse:collapse" border="1" cellpadding="5"><tr><td>Opening balance</td><td style="text-align:right">${fmt(dy.open)}</td></tr><tr><td>Add: receipts</td><td style="text-align:right">${fmt(dy.rin)}</td></tr><tr><td>Less: payments</td><td style="text-align:right">${fmt(dy.rout)}</td></tr>
+  <tr><td><b>Cash as per books</b></td><td style="text-align:right"><b>${fmt(t.book)}</b></td></tr><tr><td><b>Cash counted</b></td><td style="text-align:right"><b>${fmt(t.counted)}</b></td></tr>
+  <tr><td><b>Difference</b></td><td style="text-align:right"><b>${t.diff===0?'NIL (tallied)':(t.diff>0?'Excess ':'Short ')+fmt(Math.abs(t.diff))}</b></td></tr></table>
+  ${t.note?`<p>Note: ${esc(t.note)}</p>`:''}${v?`<p>Difference posted to Cash Short / Excess, voucher ${esc(v.no)}.</p>`:''}
+  <br><br><table style="width:100%"><tr><td style="text-align:center">______________<br>Cashier</td><td style="text-align:center">______________<br>Checked by</td><td style="text-align:center">______________<br>Manager</td></tr></table>`,'cash-tally-'+t.date+'.html');
+}
+function tallyReminder(){if(!can('cash_tally')||!db.loans.length||new Date().getHours()<17)return'';const c=tallyAccts().find(a=>a.kind==='cash');if(!c||(db.tallies||[]).some(t=>t.date===today()&&t.acc===c.id))return'';
+  return`<div class="warn" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between"><span><b>Day-end cash tally not done yet.</b> Count the cash before closing and save the tally.</span><button class="sm" onclick="state.acTab='tally';state.tlDate='';location.hash='accounts'">Count cash now</button></div>`}
+
+/* ============ WATCH LIST ============ */
+const wNorm={phone:v=>String(v||'').replace(/\D/g,'').slice(-10),id:v=>String(v||'').replace(/[^0-9a-z]/gi,'').toUpperCase(),name:v=>String(v||'').toLowerCase().replace(/[^a-z\u0d00-\u0d7f]+/g,' ').trim()};
+function watchHits(p){p=p||{};const ph=wNorm.phone(p.phone),idn=wNorm.id(p.idNo),nm=wNorm.name(p.name);
+  const mPh=v=>ph.length>=10&&wNorm.phone(v)===ph,mId=v=>idn.length>=4&&wNorm.id(v)===idn;
+  return(db.watch||[]).filter(w=>w.active!==false&&(w.kind==='customer'?(p.id&&w.custId===p.id)||mPh(w.phone)||mId(w.idNo):w.kind==='phone'?mPh(w.value):w.kind==='id'?mId(w.value):w.kind==='name'?!!nm&&wNorm.name(w.value)===nm:false))}
+const custWatchHits=c=>c?watchHits({id:c.id,name:c.name,phone:c.phone,idNo:c.idNo}):[];
+const W_KIND={customer:'Customer',phone:'Phone number',id:'ID number',name:'Name'};
+const watchDesc=w=>w.kind==='customer'?'Customer '+((getCust(w.custId)||{}).name||w.value||''):(W_KIND[w.kind]||w.kind)+' '+(w.value||'');
+function watchBadge(c){const H=custWatchHits(c);if(!H.length)return'';const b=H.some(w=>w.level==='block'),t=H.map(w=>w.reason||'').filter(Boolean).join('; ');
+  return` <span class="b ${b?'over':'auction'}" title="${esc(t)}">${b?'⛔ Blocked':'⚠ Watch'}</span>`}
+function watchLive(){const box=$('#nWatch'),top=$('#nWatchTop');if(!box)return;const id=($('#nCust')||{}).value,c=id&&getCust(id);
+  const H=c?custWatchHits(c):watchHits({name:($('#nName')||{}).value,phone:($('#nPhone')||{}).value,idNo:($('#nIdNo')||{}).value});
+  box.innerHTML=H.length?`<div class="warn" style="${H.some(w=>w.level==='block')?'background:#fdecea;border-color:#f3b8b2':''}"><b>${H.some(w=>w.level==='block')?'⛔ On the watch list: do not lend':'⚠ On the watch list: check before lending'}</b>${H.map(w=>`<br>${esc(watchDesc(w))}${w.reason?' — '+esc(w.reason):''} <small style="color:var(--mut)">(${dmy(w.on)}${w.by?', '+esc(w.by):''})</small>`).join('')}</div>`:'';if(top)top.innerHTML=box.innerHTML}
+document.addEventListener('input',e=>{const t=e.target;if(t&&/^n(Name|Phone|IdNo)$/.test(t.id))watchLive()});
+{const _pc=pickCust;pickCust=function(){const r=_pc.apply(this,arguments);try{watchLive()}catch(e){}return r}}
+{const _cn=calcNew;calcNew=function(){const r=_cn.apply(this,arguments);try{watchLive()}catch(e){}return r}}
+async function watchGate(p,what){const H=watchHits(p);if(!H.length)return true;
+  const blk=H.filter(w=>w.level==='block'),txt=H.map(w=>`• ${w.level==='block'?'BLOCKED':'Warning'}: ${watchDesc(w)}${w.reason?' — '+w.reason:''}`).join('\n');
+  if(blk.length){if(!can('admin')){await tell(`This person is on the watch list and blocked:\n${txt}\n\nYou cannot ${what}. Ask an administrator.`);return false}
+    const r=await askText(`This person is on the watch list and blocked:\n${txt}\n\nTo ${what} anyway, type the reason. It is saved on the watch list.`,'Continue anyway','Reason');if(!r)return false;
+    for(const w of blk)(w.uses=w.uses||[]).push({on:today(),by:meName(),what,reason:r});save();return true}
+  return ask(`On the watch list:\n${txt}\n\nContinue and ${what}?`,'Continue');
+}
+function custTabs(cur){return`<div class="tools subtabs"><button class="${cur==='all'?'':'sec'}" onclick="state.custTab='all';refresh()">All customers</button><button class="${cur==='watch'?'':'sec'}" onclick="state.custTab='watch';refresh()">Watch list (${(db.watch||[]).filter(w=>w.active!==false).length})</button></div>`}
+function watchHTML(){
+  const L=(db.watch||[]).filter(w=>state.wOff||w.active!==false).sort((a,b)=>(b.active!==false)-(a.active!==false)||String(b.on).localeCompare(String(a.on))),ed=can('watch_edit');
+  return`<h2>Customers<span class="crumb"> › Watch list</span></h2>${custTabs('watch')}
+  <p style="color:var(--mut);margin-top:0">People you should not lend to, or should check first. The software warns on New Loan and top-ups when the customer, phone number, ID number or name matches. <b>Blocked</b>: only an administrator can go ahead, with a reason. <b>Warn</b>: anyone can go ahead after confirming.</p>
+  <div class="tools">${ed?`<button onclick="editWatch()">+ Add to watch list</button>`:''}<label style="display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" style="width:auto" ${state.wOff?'checked':''} onchange="state.wOff=this.checked;refresh()"> Show removed entries</label></div>
+  <div class="card tw"><table id="wList"><thead><tr><th>Who</th><th>Level</th><th>Reason</th><th>Added</th><th></th></tr></thead><tbody>${
+   L.length?L.map(w=>{const off=w.active===false,c=w.kind==='customer'&&getCust(w.custId);return`<tr${off?' style="opacity:.55"':''}><td style="min-width:180px;white-space:normal"><small style="color:var(--mut)">${esc(W_KIND[w.kind]||w.kind)}</small><br><b>${esc(c?c.name:w.value)}</b>${c&&c.phone?' · '+esc(c.phone):''}${w.kind==='customer'&&w.idNo?`<br><small style="color:var(--mut)">ID ${esc(w.idNo)}</small>`:''}</td>
+    <td>${off?'<span class="b closed">Removed</span>':w.level==='block'?'<span class="b over">⛔ Blocked</span>':'<span class="b auction">⚠ Warn</span>'}</td><td style="white-space:normal;min-width:180px">${esc(w.reason||'')}${off&&w.off?`<br><small style="color:var(--mut)">Removed ${dmy(w.off.on)} by ${esc(w.off.by||'')}: ${esc(w.off.reason||'')}</small>`:''}${(w.uses||[]).length?`<br><small style="color:var(--mut)">Lent anyway ${w.uses.length}×, last ${dmy(w.uses.at(-1).on)} by ${esc(w.uses.at(-1).by)}: ${esc(w.uses.at(-1).reason)}</small>`:''}</td>
+    <td class="nw">${dmy(w.on)}<br><small style="color:var(--mut)">${esc(w.by||'')}</small></td><td class="nw">${ed?(off?`<button class="sec sm" onclick="restoreWatch('${esc(w.id)}')">Put back</button>`:`<button class="sec sm" onclick="editWatch('${esc(w.id)}')">Edit</button> <button class="sec sm" onclick="removeWatch('${esc(w.id)}')">Remove</button>`):''}</td></tr>`}).join(''):'<tr><td colspan="5" style="color:var(--mut)">Nobody is on the watch list.</td></tr>'}</tbody></table></div>`;
+}
+function editWatch(id,custId){if(!need('watch_edit'))return;
+  const w=id?maps.watch.get(id):{kind:custId?'customer':'phone',custId:custId||'',level:'block'},c=w.custId&&getCust(w.custId);
+  if(custId&&!id){const ex=(db.watch||[]).find(x=>x.active!==false&&x.kind==='customer'&&x.custId===custId);if(ex)return editWatch(ex.id)}
+  openModal(`<h2>${id?'Edit watch list entry':'Add to watch list'}</h2><div class="row">
+   ${w.kind==='customer'?`<div style="grid-column:1/-1"><span class="lab">Customer</span><b>${esc(c?c.name:w.value)}</b>${c?` · ${esc(c.phone||'')} · ${esc(c.idType||'')} ${esc(c.idNo||'')}`:''}<input type="hidden" id="wKind" value="customer"></div>`
+    :`<div><label for="wKind">Match by</label><select id="wKind"><option value="phone" ${w.kind==='phone'?'selected':''}>Phone number</option><option value="id" ${w.kind==='id'?'selected':''}>ID number (Aadhaar, PAN, voter ID…)</option><option value="name" ${w.kind==='name'?'selected':''}>Name</option></select></div><div><label for="wVal">Phone, ID number or name</label><input id="wVal" value="${esc(w.value||'')}"></div>`}
+   <div><label for="wLevel">Level</label><select id="wLevel"><option value="block" ${w.level==='block'?'selected':''}>Blocked: do not lend</option><option value="warn" ${w.level==='warn'?'selected':''}>Warn: check before lending</option></select></div>
+   <div style="grid-column:1/-1"><label for="wReason">Reason *</label><textarea id="wReason" rows="2" placeholder="For example: fake gold pledged on 12/03/2026">${esc(w.reason||'')}</textarea></div></div>
+   <p id="wErr" style="color:var(--red)"></p><div class="tools"><button onclick="saveWatch('${esc(id||'')}','${esc(w.custId||'')}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+}
+function saveWatch(id,custId){if(!need('watch_edit'))return;const e=m=>{$('#wErr').textContent=m};
+  const kind=$('#wKind').value,value=kind==='customer'?'':($('#wVal').value||'').trim(),level=$('#wLevel').value,reason=$('#wReason').value.trim();
+  if(kind!=='customer'&&!value)return e('Enter the phone number, ID number or name.');if(kind==='phone'&&wNorm.phone(value).length<10)return e('Enter the full 10-digit phone number.');if(kind==='id'&&wNorm.id(value).length<4)return e('Enter the full ID number.');if(!reason)return e('Enter the reason.');
+  const w=id?maps.watch.get(id):{id:uid(),on:today(),by:meName(),active:true};Object.assign(w,{kind,level,reason});
+  if(kind==='customer'){const c=getCust(custId);w.custId=custId;w.value=c?c.name:w.value||'';w.phone=c?c.phone||'':'';w.idNo=c?c.idNo||'':''}else w.value=value;
+  if(!id)addDoc('watch',w);save();closeModal();toast(id?'Watch list updated':'Added to the watch list');refresh();
+}
+async function removeWatch(id){if(!need('watch_edit'))return;const w=maps.watch.get(id);if(!w)return;const r=await askText(`Remove "${watchDesc(w)}" from the watch list? Type the reason.`,'Remove','Reason');if(!r)return;w.active=false;w.off={on:today(),by:meName(),reason:r};save();toast('Removed from the watch list');refresh()}
+function restoreWatch(id){if(!need('watch_edit'))return;const w=maps.watch.get(id);if(!w)return;w.active=true;delete w.off;save();refresh()}
+
+/* ============ AUCTION NOTICES ============ */
+const N_MODES=['Registered post with AD','Speed post','Courier','Hand delivered (signed copy)','WhatsApp and phone call','Email'];
+function noticeStatus(l){const N=(l.notices||[]).filter(n=>!n.void),req=Math.max(0,parseInt(db.settings.noticeCount??2)||0),wait=Math.max(0,parseInt(db.settings.noticeWait??15)||0),last=N[N.length-1];
+  const until=last?[last.payBy||'',addDays(last.date,wait)].sort().pop():'';
+  return{N,req,wait,sent:N.length,last,until,done:N.length>=req&&(!last||today()>until)}}
+function noticeCell(l){const s=noticeStatus(l),x=s.last;if(!s.sent)return`<small style="color:var(--mut)">None of ${s.req}</small>`;
+  return`<b>${s.sent} of ${s.req}</b><br><small style="color:var(--mut)">${dmy(x.date)} · ${esc(String(x.mode||'').split(' ')[0])}${x.ref?' '+esc(x.ref):''}${x.ack?` · <span style="color:${x.ack==='Delivered'?'#087443':'var(--red)'}">${esc(x.ack)}</span>`:''}</small>`}
+function noticeBadge(l){const s=noticeStatus(l);if(l.status==='auction')return'<span class="b auction">Marked for auction</span>';
+  if(s.done&&isAuctionDue(l))return'<span class="b auction">Ready for auction</span>';if(s.sent<s.req)return`<span class="b over">Send notice ${s.sent+1}</span>`;
+  return s.done?'<span class="b over">Waiting: auction policy days</span>':`<span class="b closed">Waiting until ${dmy(s.until)}</span>`}
+const canNotice=()=>can('notice')||can('au_mark');
+function noticeForm(id,back){if(!canNotice())return need('notice');const l=getLoan(id),c=getCust(l.custId)||{},s=noticeStatus(l),no=s.sent+1,fin=no>=s.req,D=today(),pb=addDays(D,s.wait||15);
+  openModal(`<h2>Auction notice ${no}${s.req?' of '+s.req:''}${fin?' (final)':''}</h2><p style="margin-top:0">Loan <b>${esc(l.no)}</b> · ${esc(c.name||'')} · matured ${dmy(l.maturity)} · due today ${money(dues(l).total)}</p>
+  ${s.sent?`<div class="tw"><table><thead><tr><th>No</th><th>Date</th><th>Sent by</th><th>Pay by</th><th>Delivery</th><th></th></tr></thead><tbody>${s.N.map(n=>`<tr><td>${n.no}${n.kind==='final'?' (final)':''}</td><td>${dmy(n.date)}</td><td>${esc(n.mode)}${n.ref?'<br><small>'+esc(n.ref)+'</small>':''}</td><td>${dmy(n.payBy)}</td><td>${esc(n.ack||'—')}${n.ackOn?' '+dmy(n.ackOn):''}</td><td class="nw"><button class="sec sm" onclick="printNotice('${esc(id)}','${esc(n.id)}')">Letter</button> <button class="sec sm" onclick="ackNotice('${esc(id)}','${esc(n.id)}',${back?1:0})">Delivery</button></td></tr>`).join('')}</tbody></table></div>`:''}
+  <div class="row"><div><label for="ntDate">Notice date</label><input type="date" id="ntDate" value="${D}" onchange="$('#ntPay').value=addDays(this.value,${s.wait||15});$('#ntAuc').value=addDays($('#ntPay').value,1)"></div>
+   <div><label for="ntMode">Sent by</label><select id="ntMode">${N_MODES.map(m=>`<option>${esc(m)}</option>`).join('')}</select></div><div><label for="ntRef">Postal receipt / tracking no</label><input id="ntRef"></div>
+   <div><label for="ntPay">Last date to pay</label><input type="date" id="ntPay" value="${pb}" onchange="$('#ntAuc').value=addDays(this.value,1)"></div><div><label for="ntAuc">Auction on or after</label><input type="date" id="ntAuc" value="${addDays(pb,1)}"></div>
+   <div><label for="ntLang">Letter language</label><select id="ntLang"><option value="both">English and Malayalam</option><option value="en">English</option><option value="ml">Malayalam</option></select></div></div>
+  <p id="ntErr" style="color:var(--red)"></p><div class="tools"><button onclick="saveNotice('${esc(id)}',${back?1:0})">Save and print letter</button><button class="sec" onclick="${back?`viewLoan('${esc(id)}')`:'closeModal()'}">Cancel</button></div>
+  <small style="color:var(--mut)">Settings: ${s.req} notice${s.req===1?'':'s'} before auction, then wait ${s.wait} days after the final notice (change in Settings › Standard loan policy).</small>`)}
+function saveNotice(id,back){if(!canNotice())return;const l=getLoan(id),s=noticeStatus(l),e=m=>{$('#ntErr').textContent=m};
+  const date=$('#ntDate').value,payBy=$('#ntPay').value,auc=$('#ntAuc').value;if(!date||date>today())return e('Enter the notice date (not in the future).');if(!payBy||payBy<date)return e('The last date to pay must be after the notice date.');if(auc&&auc<=payBy)return e('The auction date must be after the last date to pay.');
+  const n={id:uid(),no:s.sent+1,kind:s.sent+1>=s.req?'final':'notice',date,mode:$('#ntMode').value,ref:$('#ntRef').value.trim(),payBy,auc,lang:$('#ntLang').value,by:meName()};
+  (l.notices=l.notices||[]).push(n);save();toast('Notice '+n.no+' recorded');printNotice(id,n.id);if(curPage()==='overdue')setTimeout(refresh,50);
+}
+function ackNotice(id,nid,back){if(!canNotice())return;const l=getLoan(id),n=(l.notices||[]).find(x=>x.id===nid);if(!n)return;
+  openModal(`<h2>Delivery of notice ${n.no} · ${esc(l.no)}</h2><div class="row"><div><label for="akSt">Status</label><select id="akSt">${['Delivered','Returned undelivered','Refused by customer','Not known yet'].map(x=>`<option ${n.ack===x?'selected':''}>${x}</option>`).join('')}</select></div><div><label for="akOn">Date</label><input type="date" id="akOn" value="${n.ackOn||today()}"></div><div style="grid-column:1/-1"><label for="akNote">Note</label><input id="akNote" value="${esc(n.ackNote||'')}"></div></div>
+  <div class="tools"><button onclick="saveAck('${esc(id)}','${esc(nid)}',${back?1:0})">Save</button><button class="sec" onclick="${back?`noticeForm('${esc(id)}',1)`:'closeModal()'}">Cancel</button></div>`)}
+function saveAck(id,nid,back){const l=getLoan(id),n=(l.notices||[]).find(x=>x.id===nid);if(!n)return;const st=$('#akSt').value;n.ack=st==='Not known yet'?'':st;n.ackOn=n.ack?$('#akOn').value:'';n.ackNote=$('#akNote').value.trim();save();toast('Delivery status saved');if(back)noticeForm(id,1);else{closeModal();refresh()}}
+function printNotice(id,nid){
+  const l=getLoan(id),c=getCust(l.custId)||{},d=dues(l),s=noticeStatus(l),n=nid?(l.notices||[]).find(x=>x.id===nid):null,lang=n?n.lang||'both':'both';
+  const D=n?n.date:today(),payBy=n?n.payBy:addDays(today(),s.wait||15),auc=n?n.auc||addDays(payBy,1):addDays(payBy,1),fin=n?n.kind==='final':s.sent+1>=s.req,co=esc(db.settings.company||''),ph=esc(db.settings.phone||'');
+  const tt=fin?'FINAL NOTICE BEFORE AUCTION':'NOTICE OF OVERDUE GOLD LOAN',tm=fin?'ലേലത്തിന് മുമ്പുള്ള അന്തിമ അറിയിപ്പ്':'സ്വർണ്ണ പണയ വായ്പ കുടിശ്ശിക അറിയിപ്പ്';
+  const tbl=(a,b,c2,t)=>`<table style="border-collapse:collapse;margin:6px 0" border="1" cellpadding="4"><tr><td>${a}</td><td style="text-align:right">${money(d.prin)}</td></tr><tr><td>${b}</td><td style="text-align:right">${money(d.int)}</td></tr><tr><td>${c2}</td><td style="text-align:right">${money(d.pen)}</td></tr><tr><td><b>${t}</b></td><td style="text-align:right"><b>${money(d.total)}</b></td></tr></table>`;
+  const en=`<h3 style="text-align:center;margin:8px 0">${tt}${n?` (Notice ${n.no})`:''}</h3>
+   <p>Your gold loan <b>${esc(l.no)}</b> dated ${dmy(l.date)} fell due on <b>${dmy(l.maturity)}</b> and remains unpaid. The amount due as on ${dmy(D)} is:</p>${tbl('Principal','Interest','Penal interest','Total due')}
+   <p>Please pay this amount and close or renew the loan on or before <b>${dmy(payBy)}</b>. If you do not, the pledged ornaments (${fmt(l.netWt)} g net) will be sold by <b>public auction on or after ${dmy(auc)}</b> and the proceeds applied to your dues. Any surplus after the auction will be paid to you; any shortfall remains payable by you. Interest continues until payment.</p>`;
+  const ml=`<h3 style="text-align:center;margin:8px 0">${tm}${n?` (അറിയിപ്പ് ${n.no})`:''}</h3>
+   <p>താങ്കൾ ${dmy(l.date)} തീയതി ഞങ്ങളുടെ സ്ഥാപനത്തിൽ സ്വർണ്ണം പണയം വെച്ച് എടുത്ത <b>${esc(l.no)}</b> നമ്പർ വായ്പയുടെ കാലാവധി <b>${dmy(l.maturity)}</b> തീയതി കഴിഞ്ഞിരിക്കുന്നു. ${dmy(D)} വരെയുള്ള കുടിശ്ശിക തുക:</p>${tbl('മുതൽ','പലിശ','പിഴപ്പലിശ','ആകെ കുടിശ്ശിക')}
+   <p>ഈ തുക <b>${dmy(payBy)}</b> തീയതിക്കകം അടച്ച് വായ്പ അവസാനിപ്പിക്കുകയോ പുതുക്കുകയോ ചെയ്യേണ്ടതാണ്. അല്ലാത്തപക്ഷം പണയ ഉരുപ്പടികൾ (${fmt(l.netWt)} ഗ്രാം) <b>${dmy(auc)}</b> തീയതിയോ അതിനു ശേഷമോ പരസ്യ ലേലം ചെയ്ത്, ലഭിക്കുന്ന തുക താങ്കളുടെ കുടിശ്ശികയിലേക്ക് വരവ് വെക്കുന്നതാണ്. ലേലത്തിൽ മിച്ചം വരുന്ന തുക താങ്കൾക്ക് തിരികെ നൽകുന്നതും കുറവ് വരുന്ന തുക താങ്കളിൽ നിന്ന് ഈടാക്കുന്നതുമാണ്.</p>`;
+  showDoc(`${head()}<table style="width:100%"><tr><td>Ref: ${esc(l.no)}${n?'/N'+n.no:''}</td><td style="text-align:right">Date / തീയതി: ${dmy(D)}</td></tr></table>
+  <p>To / സ്വീകർത്താവ്,<br><b>${esc(c.name||'')}</b><br>${esc(c.addr||'')}${c.phone?'<br>Ph: '+esc(c.phone):''}</p>${lang!=='ml'?en:''}${lang==='both'?'<hr style="border:0;border-top:1px dashed #999">':''}${lang!=='en'?ml:''}
+  ${n?`<p style="font-size:12px;color:#555">Sent by: ${esc(n.mode)}${n.ref?' · '+esc(n.ref):''}</p>`:''}<p>For any clarification please contact us${ph?' on '+ph:''}. / സംശയങ്ങൾക്ക് ബന്ധപ്പെടുക${ph?': '+ph:''}.</p>
+  <br><div style="text-align:right">For ${co}<br><br><br>Authorised signatory / അധികാരപ്പെട്ട ഒപ്പ്</div>`,'notice-'+l.no+(n?'-'+n.no:'')+'.html');
+}
+function auctionListForm(){if(!canNotice())return need('notice');
+  const C=db.loans.filter(l=>(live(l)||l.status==='auction')&&noticeStatus(l).sent>0).sort((a,b)=>String(a.no).localeCompare(String(b.no),undefined,{numeric:true}));
+  if(!C.length)return tell('No loan has a notice recorded yet. Record the notices first (Overdue & Auction › Send notice).');
+  const D=addDays(today(),7);
+  openModal(`<h2>Public auction notice</h2><p style="margin-top:0;color:var(--mut)">Choose the loans and the auction details, then print the notice for the notice board or newspaper.</p>
+  <div class="row"><div><label for="alDate">Auction date</label><input type="date" id="alDate" value="${D}"></div><div><label for="alTime">Time</label><input id="alTime" value="11:00 AM"></div><div style="grid-column:1/-1"><label for="alPlace">Place</label><input id="alPlace" value="${esc(db.settings.company||'')}${db.settings.address?', '+esc(db.settings.address):''}"></div></div>
+  <div class="tw" style="max-height:45vh"><table><thead><tr><th></th><th>Loan</th><th>Customer</th><th class="n">Net g</th><th>Notices</th></tr></thead><tbody>${C.map(l=>{const s=noticeStatus(l),c=getCust(l.custId)||{};return`<tr><td><input type="checkbox" class="alChk" value="${esc(l.id)}" style="width:auto" ${s.done||l.status==='auction'?'checked':''}></td><td><b>${esc(l.no)}</b><br><small>${dmy(l.date)}</small></td><td>${esc(c.name||'')}</td><td class="n">${fmt(l.netWt)}</td><td>${noticeCell(l)}</td></tr>`}).join('')}</tbody></table></div>
+  <div class="tools"><button onclick="printAuctionList()">Print notice</button><button class="sec" onclick="closeModal()">Cancel</button></div>`)}
+function printAuctionList(){const ids=[...document.querySelectorAll('.alChk:checked')].map(x=>x.value);if(!ids.length)return toast('Tick at least one loan');
+  const D=$('#alDate').value,T=$('#alTime').value.trim(),P=$('#alPlace').value.trim(),L=ids.map(getLoan).filter(Boolean);
+  showDoc(`${head()}<h3 style="text-align:center;margin:6px 0">PUBLIC AUCTION NOTICE<br>പരസ്യ ലേല അറിയിപ്പ്</h3>
+  <p>The gold ornaments pledged in the loans listed below, which remain unpaid in spite of notices sent to the borrowers, will be sold by <b>public auction on ${dmy(D)} at ${esc(T)}</b> at ${esc(P)}. A loan paid in full before the auction will be removed from the auction.</p>
+  <p>താഴെ പറയുന്ന സ്വർണ്ണ പണയ വായ്പകൾ പലതവണ അറിയിപ്പ് നൽകിയിട്ടും തിരിച്ചടയ്ക്കാത്തതിനാൽ, അവയിലെ പണയ ഉരുപ്പടികൾ <b>${dmy(D)}</b> തീയതി <b>${esc(T)}</b>ന് ${esc(P)} വെച്ച് പരസ്യ ലേലം ചെയ്യുന്നതാണ്. ലേലത്തിന് മുമ്പ് കുടിശ്ശിക മുഴുവൻ അടയ്ക്കുന്ന വായ്പകൾ ലേലത്തിൽ നിന്ന് ഒഴിവാക്കുന്നതാണ്.</p>
+  <table style="width:100%;border-collapse:collapse" border="1" cellpadding="5"><tr><th>Sl</th><th>Loan no</th><th>Pledge date</th><th style="text-align:left">Borrower</th><th style="text-align:right">Net weight (g)</th></tr>
+  ${L.map((l,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${esc(l.no)}</td><td>${dmy(l.date)}</td><td>${esc((getCust(l.custId)||{}).name||'')}</td><td style="text-align:right">${fmt(l.netWt)}</td></tr>`).join('')}</table>
+  <br><div style="text-align:right">Date: ${dmy(today())}<br>For ${esc(db.settings.company||'')}<br><br><br>Authorised signatory</div>`,'auction-notice-'+D+'.html');
+}
+function overdue(){
+  const od=db.loans.filter(isOverdue).sort((a,b)=>a.maturity.localeCompare(b.maturity)),au=db.loans.filter(l=>l.status==='auction'),tab=state.ovTab==='auc'?'auc':'over',cn=canNotice();
+  const ready=od.filter(l=>noticeStatus(l).done&&isAuctionDue(l)).length;
+  return`<h2>Overdue &amp; Auction</h2><div class="tools"><button class="${tab==='over'?'':'sec'}" onclick="state.ovTab='over';refresh()">Overdue (${od.length})</button><button class="${tab==='auc'?'':'sec'}" onclick="state.ovTab='auc';refresh()">Marked for auction (${au.length})</button>${cn?`<button class="sec" onclick="auctionListForm()">Public auction notice</button>`:''}</div>
+  ${tab==='over'?`${ready?`<div class="warn"><b>${ready} loan${ready===1?' is':'s are'} ready for auction:</b> all notices sent and the waiting period is over.</div>`:''}<div class="card tw"><table id="odT"><thead><tr><th>Loan</th><th>Customer</th><th>Maturity</th><th class="n">Days overdue</th><th class="n">Total due</th><th>Notices</th><th>Status</th><th></th></tr></thead><tbody>${
+   od.length?od.map(l=>{const c=getCust(l.custId)||{},d=dues(l),s=noticeStatus(l),I=esc(l.id);return`<tr><td><b>${esc(l.no)}</b></td><td>${esc(c.name)}${c.phone?`<br><small><a href="tel:${esc(String(c.phone).replace(/[^\d+]/g,''))}">${esc(c.phone)}</a></small>`:''}</td><td>${dmy(l.maturity)}</td><td class="n">${days(l.maturity,today())}</td><td class="n">${fmt(d.total)}</td><td>${noticeCell(l)}</td><td>${noticeBadge(l)}</td>
+    <td class="nw"><button class="sec sm" onclick="viewLoan('${I}')">Open</button>${cn?` <button class="sm" onclick="noticeForm('${I}')">${s.sent<s.req?'Send notice':'Notices'}</button>`:''}${cn&&s.last&&!s.last.ack?` <button class="sec sm" onclick="ackNotice('${I}','${esc(s.last.id)}')">Delivery</button>`:''} <button class="sec sm" onclick="printNotice('${I}'${s.last?`,'${esc(s.last.id)}'`:''})">Letter</button></td></tr>`}).join(''):'<tr><td colspan="8" style="color:var(--mut)">No overdue loans.</td></tr>'}</tbody></table></div>`
+  :`<div class="card tw"><table><thead><tr><th>Loan</th><th>Customer</th><th class="n">Gold (g)</th><th class="n">Gold value</th><th class="n">Total due</th><th>Marked on</th><th>Notices</th><th></th></tr></thead><tbody>${
+   au.length?au.map(l=>{const c=getCust(l.custId)||{};return`<tr><td><b>${esc(l.no)}</b></td><td>${esc(c.name)}</td><td class="n">${fmt(l.netWt)}</td><td class="n">${fmt(l.value)}</td><td class="n">${fmt(dues(l).total)}</td><td>${dmy(l.auctionMarked)}${l.auctionOverride?`<br><small style="color:var(--red)">Without full notices: ${esc(l.auctionOverride.reason)} (${esc(l.auctionOverride.by)})</small>`:''}</td><td>${noticeCell(l)}</td><td><button class="sm" onclick="viewLoan('${esc(l.id)}')">Record sale</button></td></tr>`}).join(''):'<tr><td colspan="8" style="color:var(--mut)">No loans marked for auction.</td></tr>'}</tbody></table></div>`}
+  <small style="color:var(--mut)">Process: send ${noticeStatus({}).req} notice${noticeStatus({}).req===1?'':'s'} (the last is the final notice), record the delivery, wait ${noticeStatus({}).wait} days after the final notice, then mark for auction. Loans also need to be ${db.settings.auctionDays} days past maturity. Change these in Settings › Standard loan policy.</small>`;
+}
+
+/* ============ TEST A RESTORE ============ */
+function restoreCheck(d){
+  const I=[],cnt={};if(!d||typeof d!=='object'||!Array.isArray(d.loans)||!Array.isArray(d.customers))return{ok:false,fatal:'This is not a backup of this software (no loans or customers inside).',I,cnt};
+  for(const c of COLS)cnt[c]=Array.isArray(d[c])?d[c].length:0;
+  const cust=new Set(d.customers.map(c=>c&&c.id)),nos=new Map();
+  for(const l of d.loans){if(!l||!l.id){I.push('A loan record has no ID.');continue}if(!cust.has(l.custId))I.push(`Loan ${l.no||l.id}: its customer is missing.`);if(!Array.isArray(l.txns)||!l.txns.length)I.push(`Loan ${l.no||l.id}: has no entries.`);const k=String(l.no||'');if(k)nos.set(k,(nos.get(k)||0)+1)}
+  for(const [k,n] of nos)if(n>1)I.push(`Loan number ${k} is used ${n} times.`);
+  for(const v of d.vouchers||[]){const L=Array.isArray(v&&v.lines)?v.lines:[],dr=r2(L.reduce((s,x)=>s+(+x.dr||0),0)),cr=r2(L.reduce((s,x)=>s+(+x.cr||0),0));if(dr!==cr)I.push(`Voucher ${v.no||v.id}: debits ${fmt(dr)} and credits ${fmt(cr)} do not match.`)}
+  if(!d.settings||typeof d.settings!=='object')I.push('Settings are missing.');if(!(d.users||[]).some(u=>u&&u.role==='admin'))I.push('No administrator login inside.');
+  return{ok:!I.length,I,cnt};
+}
+async function newestBackup(){const bh=await dirH.getDirectoryHandle('backups',{create:true}),L=[];   // newest by time saved; the name is the fallback
+  for await(const [n,h] of bh.entries())if(h.kind==='file'&&/^gold-loan-data-\d{4}-\d{2}-\d{2}(-\d{4})?\.json$/.test(n)){let m=0;try{const f=await h.getFile();m=typeof f.lastModified==='number'?f.lastModified:0}catch(e){}L.push({n,h,m,k:n.replace(/\.json$/,'').replace(/(\d{2})$/,'$1-0000').slice(0,26)})}
+  L.sort((a,b)=>(b.m-a.m)||b.n.localeCompare(a.n));return L.length?[L[0].n,L[0].h]:null}
+async function testRestore(file){if(!need('admin'))return;const box=$('#rtMsg');const say=h=>{if(box)box.innerHTML=h};
+  try{let name,text;
+    if(file){name=file.name;text=await file.text()}else{say('Looking for the newest backup…');const b=await newestBackup();if(!b){say('<div class="warn">No backup found in the <b>backups</b> folder yet. Press <b>Save a backup now</b> first.</div>');return}name=b[0];text=await (await b[1].getFile()).text()}
+    let d=null;try{d=JSON.parse(text)}catch(e){}
+    const r=d?restoreCheck(d):{ok:false,fatal:'The file is damaged: it cannot be read as a backup.',I:[],cnt:{}};
+    db.settings.lastRestoreTest={on:today(),file:name,ok:r.ok&&!r.fatal,by:meName(),issues:r.fatal?1:r.I.length};save();
+    const rows=['customers','loans','vouchers','accounts','repledges','users','employees','tallies','watch'].map(c=>`<tr><td>${esc(AUD_NAME[c]||c)}</td><td class="n">${r.cnt[c]??'—'}</td><td class="n">${(db[c]||[]).length}</td></tr>`).join('');
+    say(`<div class="warn" style="${r.ok&&!r.fatal?'background:#e9f6ef;border-color:#9fd6b8':'background:#fdecea;border-color:#f3b8b2'}"><b>${r.fatal?'✘ '+esc(r.fatal):r.ok?'✔ The backup can be restored.':'⚠ The backup opens, but has problems:'}</b><br><small>File: ${esc(name)}${d&&d.savedAt?' · saved '+esc(String(d.savedAt).slice(0,16).replace('T',' ')):''} · ${(text.length/1024).toFixed(0)} KB · nothing was changed in your data.</small>
+     ${r.I.length?`<ul style="margin:6px 0">${r.I.slice(0,12).map(x=>`<li>${esc(x)}</li>`).join('')}${r.I.length>12?`<li>…and ${r.I.length-12} more</li>`:''}</ul>`:''}</div>
+     ${r.fatal?'':`<div class="tw"><table><thead><tr><th>Records</th><th class="n">In the backup</th><th class="n">In use now</th></tr></thead><tbody>${rows}</tbody></table></div>`}`);
+  }catch(e){say('<div class="warn">Could not read the backups folder: '+esc((e&&e.message)||String(e))+'</div>')}
+}
+function restoreTestFile(){const i=document.createElement('input');i.type='file';i.accept='.json,application/json';i.hidden=true;i.onchange=()=>{const f=i.files[0];i.remove();if(f)testRestore(f)};document.body.appendChild(i);i.click()}
+function restoreReminder(){if(!can('admin')||!db.loans.length)return'';const t=db.settings.lastRestoreTest;if(t&&days(t.on,today())<=30&&t.ok)return'';
+  return`<div class="warn" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between"><span><b>${t&&!t.ok?'The last backup test found problems.':'Test a backup.'}</b> ${t?'Last tested on '+dmy(t.on)+'.':'No backup has been tested yet.'} Once a month, check that a backup really opens (nothing is changed).</span><button class="sm" onclick="location.hash='setup';setTimeout(()=>{const c=$('#rtCard');if(c)c.scrollIntoView()},300)">Test now</button></div>`}
+function restoreCard(){const t=db.settings.lastRestoreTest;return`<div id="rtCard"><h3>Test a backup (nothing is changed)</h3><p style="color:var(--mut);margin-top:0">Opens a backup file and checks that everything is inside and in order, without changing your data. Do this once a month.${t?` Last test: <b>${dmy(t.on)}</b> (${esc(t.file)}) — ${t.ok?'<span style="color:#087443">passed</span>':'<span style="color:var(--red)">problems found</span>'}.`:''}</p>
+  <div class="tools"><button class="sec" onclick="testRestore()">Test the newest backup</button><button class="sec" onclick="restoreTestFile()">Choose a backup file to test</button></div><div id="rtMsg"></div></div>`}
+
+/* ============ PHOTO FROM A PHONE ============ */
+// The computer shows a QR code. The phone opens the website, takes the picture and puts it in the
+// "phone-photos" folder of the same OneDrive folder; the computer picks it up and deletes it.
+let snapJob=null;
+const PH_DIR='phone-photos';
+const snapCode=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return[...a].map(x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('')};
+async function phoneSnap(slot){
+  if(boot!=='ready'||!dirH)return toast('Open the data folder first');closeCam();await snapStop();
+  const code=snapCode(),multi=slotMulti(slot),lab={nc:'Customer photo (new loan)',na:'ID document (new loan)',no:'Ornament photos (new loan)',ce:'Customer photo',ci:'ID document',qr:'Aadhaar QR code',cqr:'Aadhaar QR code',logo:'Company logo'}[slot]||(slot.startsWith('lo:')?'Ornament photos':slot.startsWith('lc:')?'Customer photo':'Photo');
+  const m=$('#camModal');m.innerHTML=`<div class="box" style="max-width:520px"><div style="display:flex;justify-content:space-between;gap:8px"><h3 style="margin:0">Take the photo with your phone</h3><button class="sec sm" onclick="snapStop(true)">Close ✕</button></div><div id="snapBody" style="margin-top:10px"><p>Preparing…</p></div></div>`;m.style.display='flex';
+  try{const dir=await dirH.getDirectoryHandle(PH_DIR,{create:true});await writeFile(dir,'req-'+code+'.json',JSON.stringify({code,label:lab,multi,exp:Date.now()+30*60000,by:meName(),company:db.settings.company||''}));
+    snapJob={code,slot,dir,got:new Set(),sizes:{},n:0,timer:null};
+    const url=SITE_URL+'#snap='+code;try{await loadQR()}catch(e){}
+    $('#snapBody').innerHTML=`<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div>${qrImg(url,220,'QR code to open on the phone')||'<p style="max-width:200px">The QR code could not load (no internet?). Open the link below on the phone instead.</p>'}</div><div style="flex:1;min-width:200px"><ol style="margin:0;padding-left:18px;line-height:1.6"><li>Open the phone camera and point it at this code.</li><li>Tap the link. The AASHREYA website opens (sign in with Microsoft the first time).</li><li>Take the photo and press <b>Send</b>.</li></ol><p style="margin:8px 0 0"><b>For:</b> ${esc(lab)}</p></div></div>
+     <p id="snapSt" style="margin:12px 0 0;color:var(--mut)">Waiting for the phone… <small>(the photo can take up to a minute to arrive through OneDrive)</small></p><small style="color:var(--mut);word-break:break-all">${esc(url)}</small>`;
+    snapJob.timer=setInterval(snapPoll,WEB?2500:3000);
+  }catch(e){$('#snapBody').innerHTML=`<p>Could not prepare the phone link: ${esc((e&&e.message)||e)}</p>`}
+}
+async function snapPoll(){const j=snapJob;if(!j||j.busy)return;j.busy=true;
+  try{for await(const [n,h] of j.dir.entries()){
+      if(h.kind!=='file'||!n.startsWith('img-'+j.code+'-')||j.got.has(n))continue;
+      const f=await h.getFile();if(!f.size)continue;const k=f.size+'|'+f.lastModified;if(j.sizes[n]!==k){j.sizes[n]=k;continue}   // wait until OneDrive has finished writing it
+      j.got.add(n);const b=new File([await f.arrayBuffer()],n,{type:'image/jpeg'});j.n++;
+      const st=$('#snapSt');if(st)st.innerHTML=`<b style="color:#087443">✔ ${j.n} photo${j.n===1?'':'s'} received from the phone.</b>${slotMulti(j.slot)?' Take more on the phone, or close this window.':''}`;
+      j.dir.removeEntry(n).catch(()=>{});await gotPhotos(j.slot,[b]);if(!slotMulti(j.slot)){await snapStop(true);return}
+    }}catch(e){}finally{if(snapJob===j)j.busy=false}
+}
+async function snapStop(close){const j=snapJob;snapJob=null;if(j){clearInterval(j.timer);try{await j.dir.removeEntry('req-'+j.code+'.json')}catch(e){}}if(close){const m=$('#camModal');m.style.display='none';m.innerHTML=''}}
+// the phone side: #snap=<code>
+let snapPhone=null;
+function snapCodeNow(){const m=/^#snap=([a-z0-9]{8,40})$/.exec(location.hash||'');if(m){try{sessionStorage.setItem('glm_snap',JSON.stringify({c:m[1],t:Date.now()}))}catch(e){}return m[1]}
+  try{const s=JSON.parse(sessionStorage.getItem('glm_snap')||'null');if(s&&Date.now()-s.t<30*60000)return s.c}catch(e){}return''}
+snapCodeNow();
+function snapPage(code){
+  if(!snapPhone||snapPhone.code!==code){snapPhone={code,req:null,tries:0,sent:0};setTimeout(snapFind,50)}
+  const r=snapPhone.req;
+  return`<div class="card" style="max-width:520px;margin:10px auto;text-align:center"><h2 style="margin-top:0">📷 Photo for the computer</h2>
+   ${!r?`<p id="spSt">${snapPhone.tries>40?'This photo link was not found. It may have expired or been closed on the computer. Make a new one there.':'Finding the request from the computer…'}</p>`
+   :`<p><b>${esc(r.label)}</b><br><small style="color:var(--mut)">${esc(r.company||'')}</small></p>
+   <div class="tools" style="justify-content:center"><button onclick="snapTake('environment')">📷 Take photo</button><button class="sec" onclick="snapTake('')">Choose from gallery</button></div>
+   <p id="spSt" style="color:var(--mut)">${snapPhone.sent?`✔ ${snapPhone.sent} photo${snapPhone.sent===1?'':'s'} sent. Look at the computer.${r.multi?' You can take more.':''}`:''}</p>`}
+   <div class="tools" style="justify-content:center"><button class="sec sm" onclick="snapDone()">Done</button></div></div>`;
+}
+async function snapFind(){const s=snapPhone;if(!s||s.req)return;
+  try{const dir=await dirH.getDirectoryHandle(PH_DIR,{create:true});let r=null;try{const f=await (await dir.getFileHandle('req-'+s.code+'.json')).getFile();r=JSON.parse(await f.text())}catch(e){}
+    if(r&&r.exp>Date.now()){s.req=r;s.dir=dir;route();return}}catch(e){}
+  s.tries++;if(s.tries===41)route();if(s.tries<200&&snapPhone===s)setTimeout(snapFind,3000)}
+function snapTake(cap){const i=document.createElement('input');i.type='file';i.accept='image/*';i.hidden=true;if(cap)i.setAttribute('capture',cap);if(snapPhone&&snapPhone.req&&snapPhone.req.multi&&!cap)i.multiple=true;
+  i.onchange=async()=>{const F=[...i.files];i.remove();const st=$('#spSt');for(const f of F){if(st)st.textContent='Sending…';
+    try{const b=await compress(f,1800,.85);snapPhone.n=(snapPhone.n||0)+1;await writeFile(snapPhone.dir,`img-${snapPhone.code}-${Date.now()}-${snapPhone.n}.jpg`,b);snapPhone.sent++}catch(e){if(st)st.textContent='Could not send: '+((e&&e.message)||e);return}}
+    route()};document.body.appendChild(i);i.click()}
+function snapDone(){snapPhone=null;try{sessionStorage.removeItem('glm_snap')}catch(e){}location.hash='dash'}
+
+/* ============ ONE COPY TO WORK FROM: the PC file checks the website ============ */
+const buildKey=b=>{const m=/^(\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2})$/.exec(b||'');return m?m[3]+m[2]+m[1]+m[4]+m[5]:''};
+let newBuildText='';
+async function updateThisFile(){
+  if(!newBuildText||!dirH)return;const name=decodeURIComponent(location.pathname.split('/').pop()||'');
+  try{const fh=await dirH.getFileHandle(name);const cur=await (await fh.getFile()).text();
+    if(!cur.includes(`const APP_BUILD='${APP_BUILD}'`))return tell(`The file "${name}" in the data folder is not the one open now. Download the new version from the website instead.`);
+    if(!/<\/html>\s*$/i.test(newBuildText)||newBuildText.length<100000||!newBuildText.includes('const APP_BUILD='))return toast('The download from the website was incomplete. Try again.');
+    if((dirty||saving))return toast('Wait until your last change is saved');
+    const bh=await dirH.getDirectoryHandle('backups',{create:true});await writeFile(bh,'app-'+APP_BUILD.replace(/\D/g,'')+'.html',cur);
+    await writeFile(dirH,name,newBuildText);toast('Updated. Opening the new version…');setTimeout(()=>location.reload(),800);
+  }catch(e){tell('This file could not be updated here. Open the website and download the new file, then replace "'+name+'" in your OneDrive folder with it.')}
+}
+async function fileHere(){try{if(WEB||!dirH||location.protocol!=='file:')return false;await dirH.getFileHandle(decodeURIComponent(location.pathname.split('/').pop()||''));return true}catch(e){return false}}
+
+const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,hr,accounts,reports,setup,audit:auditPage};
 const AFTER={newloan:()=>{renderItems();if(draft.schemeId&&$('#nScheme'))applyScheme();calcNew();showCustMode()}};
 route();
 start();

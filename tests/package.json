@@ -1,0 +1,14 @@
+{
+  "name": "aashreya-gold-loan-tests",
+  "private": true,
+  "description": "Automatic checks for AASHREYA Gold Loan Manager (index.html one folder up).",
+  "scripts": { "test": "node run-all.js" },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "zxing-wasm": "2.2.4",
+    "jspdf": "2.5.1",
+    "jspdf-autotable": "3.8.2",
+    "html2canvas": "1.4.1",
+    "qrcode-generator": "1.4.4"
+  }
+}
