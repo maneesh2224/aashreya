@@ -37,7 +37,27 @@ nav a.on{color:var(--gold-d);font-weight:700;box-shadow:inset 0 3px 0 var(--gold
 :root{--headA:#0b1a3c;--headB:#1c3a70;--bg:#f3f4f7;--th:#f5f6f9;--gold:#a87a1c;--gold-d:#7a5a12}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--headA:#07112a;--headB:#132650;--gold:#d9a441;--gold-d:#e9bb62}}:root[data-theme="dark"]{--headA:#07112a;--headB:#132650;--gold:#d9a441;--gold-d:#e9bb62}
 .ni{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-nav .nsb,nav .nhd,nav .nsub,nav .chev{display:none}h2 .crumb{display:none}
+nav .nsb,nav .nhd,nav .nsub,nav .chev{display:none}
+.dhead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:2px 0 14px}.dhead h2{margin:0;font-size:22px}.dsub{color:var(--mut);font-size:13px;margin-top:3px}
+.qa{display:flex;gap:8px;flex-wrap:wrap}.qa button{display:inline-flex;align-items:center;gap:7px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px;margin:14px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:15px 16px 14px 18px;position:relative;overflow:hidden;box-shadow:0 1px 2px rgba(16,24,40,.05);min-width:0}
+.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--acc)}.kpi.click{cursor:pointer}.kpi.click:hover{box-shadow:0 4px 14px rgba(16,24,40,.09)}
+.kpi .ic{float:right;width:36px;height:36px;border-radius:10px;display:grid;place-items:center;margin-left:8px}
+.kpi .lb{font-size:11.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;font-weight:700}.kpi .v{font-size:24px;font-weight:700;margin-top:7px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi .s{font-size:12.5px;color:var(--mut);margin-top:5px}
+.dgrid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:14px;align-items:start}@media(max-width:1050px){.dgrid{grid-template-columns:minmax(0,1fr)}}
+.dcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 1px 2px rgba(16,24,40,.05);min-width:0}
+.dch{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}.dch h3{margin:0;font-size:15px}.dch h3 small{color:var(--mut);font-weight:500;font-size:12px;margin-left:4px}
+.lgd{display:flex;gap:14px;font-size:12px;color:var(--mut);flex-wrap:wrap}.lgd i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.ager{display:grid;grid-template-columns:110px 1fr 86px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.ager:last-child{border-bottom:0}
+.agl{font-size:13px;font-weight:600}.agl small,.agv small{display:block;color:var(--mut);font-weight:400;font-size:11.5px}.agb{height:10px;background:var(--th);border-radius:6px;overflow:hidden}.agb span{display:block;height:100%;border-radius:6px;min-width:2px}.agv{text-align:right;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.dtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:-6px -4px 10px;overflow-x:auto}.dtabs button{background:none;color:var(--mut);border-radius:0;padding:10px 12px;border-bottom:2px solid transparent;font-weight:600;white-space:nowrap;filter:none}
+.dtabs button.on{color:var(--ink);border-bottom-color:var(--gold)}.dtabs .n{background:var(--th);color:var(--mut);border-radius:10px;padding:1px 7px;font-size:11px;margin-left:6px}.dtabs .n.r{background:#fde2e1;color:#b42318}
+.dfu .card{border:0;padding:0;margin:0;box-shadow:none}.dnote{margin:0 0 8px;color:var(--mut);font-size:12.5px}
+.rlist{display:flex;flex-direction:column}.ritem{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--line)}.ritem:last-child{border-bottom:0}.ritem:hover{background:var(--th)}
+#ciQrBox td,#qrBox td{white-space:normal;vertical-align:top}#ciQrBox table,#qrBox table{max-width:100%}
+@media(max-width:600px){.kpis{grid-template-columns:1fr 1fr;gap:10px}.kpi{padding:12px 12px 12px 14px}.kpi .v{font-size:17px}.kpi .ic{width:28px;height:28px;border-radius:8px}.kpi .ic svg{width:15px;height:15px}.kpi .lb{font-size:10.5px}.kpi .s{font-size:11.5px}.dhead h2{font-size:19px}}
+.rb{font-size:11px;font-weight:700;border-radius:6px;padding:3px 7px;white-space:nowrap}.rm{min-width:0}.rm b{display:block;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rm small{color:var(--mut);font-size:12px}.ra{font-weight:700;font-variant-numeric:tabular-nums;font-size:13.5px}h2 .crumb{display:none}
 @media(min-width:900px){.subtabs{display:none!important}h2 .crumb{display:inline;color:var(--mut);font-weight:500}}
 nav>a .ni{display:block;margin:0 auto 3px}
 @media(min-width:900px){
@@ -1178,7 +1198,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='29-12-2026 19:02';
+const APP_BUILD='29-12-2026 19:49';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -2573,6 +2593,28 @@ function rpToggleItems(id){const tr=document.querySelector(`#rList tr.rpItems[da
 function rpPacketChk(el){document.querySelectorAll(`.rItem[data-l="${el.value}"]`).forEach(c=>{c.checked=el.checked});rpSum()}
 function rpItemChk(id){const I=[...document.querySelectorAll(`.rItem[data-l="${id}"]`)],n=I.filter(c=>c.checked).length,p=document.querySelector(`.rChk[value="${id}"]`);
   if(p){p.checked=n>0;p.indeterminate=n>0&&n<I.length}const lab=document.querySelector(`.rItN[data-l="${id}"]`);if(lab)lab.textContent=n===I.length?`all ${I.length} item${I.length===1?'':'s'}`:`${n} of ${I.length} items`;rpSum()}
+/* ---- Aadhaar verification on the customer record ---- */
+let ciQR=null;
+function kycBadge(c){const q=c&&c.kycQR;if(!q)return'<span class="b closed">Not verified</span>';
+  return q.ok===true?`<span class="b active">✔ Aadhaar verified</span> <small style="color:var(--mut)">UIDAI signature valid · ending ${esc(q.last4||'—')} · ${dmy(q.on)}${q.by?' by '+esc(q.by):''}</small>`
+   :q.ok===false?`<span class="b over">✘ Signature did not verify</span> <small style="color:var(--mut)">${dmy(q.on)}</small>`:`<span class="b closed">QR read, signature not checked</span> <small style="color:var(--mut)">${dmy(q.on)} · add UIDAI certificates in Settings</small>`}
+function kycMini(c){const q=c.kycQR;return!q?'':q.ok===true?' <small style="color:var(--grn,green);font-weight:600">Aadhaar ✓</small>':q.ok===false?' <small style="color:var(--red);font-weight:600">Aadhaar ✘</small>':' <small style="color:var(--mut)">QR read</small>'}
+async function scanCustQR(file){const box=$('#ciQrBox');if(!box)return;box.innerHTML='<div class="card" style="margin:6px 0">Reading the QR…</div>';
+  try{const t=typeof file==='string'?file:await readQRText(file);
+    if(!t)throw new Error('No QR code found. Take the photo closer, with the whole QR sharp and in good light.');
+    if(!/^\d{200,}$/.test(t.trim()))throw new Error(/<\?xml|uid=/i.test(t)?'This is an old Aadhaar QR without a digital signature. It cannot be verified; check the card by eye.':'This QR is not an Aadhaar Secure QR.');
+    const o=parseSecureQR(await gunzipBytes(bigDecToBytes(t.trim()))),ok=await verifyQRSig(o);qrLast=o;ciQR={ok,last4:o.last4};
+    let pu='';if(o.photo.length)pu=URL.createObjectURL(new Blob([o.photo],{type:'image/jp2'}));
+    const have=($('#cIdN').value||'').replace(/\D/g,''),mm=o.last4&&have.length>=4&&have.slice(-4)!==o.last4,nm=($('#cName').value||'').trim().toLowerCase(),nmBad=nm&&o.name&&nm!==o.name.trim().toLowerCase();
+    box.innerHTML=`<div class="${ok===true&&!mm?'card':'warn'}" style="margin:6px 0"><b>${ok===true?'✔ UIDAI signature is valid: this Aadhaar QR is genuine.':ok===false?'✘ The UIDAI signature did NOT verify. Do not rely on this card; check the original.':'QR read, but the signature was not checked: an administrator needs to add the UIDAI certificates in Settings.'}</b>
+     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px">${pu?`<img src="${pu}" alt="Photo in the QR" style="height:120px;border:1px solid var(--line);border-radius:6px" onerror="this.outerHTML='<small style=&quot;color:var(--mut)&quot;>The photo in the QR is in JPEG 2000, which this browser cannot show (Safari can).</small>'">`:''}
+     <table style="width:auto"><tr><td>Name</td><td><b>${esc(o.name)}</b>${nmBad?' <small style="color:var(--gold-d)">differs from the name entered</small>':''}</td></tr><tr><td>Date of birth</td><td>${esc(o.dob)}</td></tr><tr><td>Gender</td><td>${esc(o.gender)}</td></tr><tr><td>Aadhaar ending</td><td>${esc(o.last4||'—')}${mm?' <b style="color:var(--red)">does not match the ID number entered</b>':''}</td></tr><tr><td>Address</td><td>${esc(o.address)}</td></tr></table></div>
+     <small style="color:var(--mut)">Compare this photo and these details with the person in front of you. The result is saved with the customer when you press Save.</small>
+     <div class="tools"><button type="button" class="sec sm" onclick="useCustQR()">Fill empty fields from the QR</button></div></div>`;
+    $('#ciKyc').innerHTML=kycBadge({kycQR:{ok,last4:o.last4,on:today(),by:curUser?curUser.username:''}})+' <small style="color:var(--gold-d)">(saved when you press Save)</small>'}
+  catch(e){ciQR=null;box.innerHTML=`<div class="warn" style="margin:6px 0">${esc(e.message||'Could not read the QR.')}</div>`}}
+function useCustQR(){const o=qrLast;if(!o)return;const set=(id,v)=>{const e=$(id);if(e&&!e.value.trim()&&v)e.value=v};set('#cName',o.name);set('#cAddr',o.address);
+  const m=/^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(o.dob||'');if(m)set('#cDob',m[3]+'-'+m[2]+'-'+m[1]);if($('#cIdT')&&!$('#cIdN').value.trim())$('#cIdT').value='Aadhaar';toast('Filled the empty fields. Type the full Aadhaar number yourself.')}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -2749,31 +2791,65 @@ function refresh(){const y=window.scrollY;const a=$('#view');route();window.scro
 window.addEventListener('hashchange',route);
 
 /* ============ DASHBOARD ============ */
+/* ============ DASHBOARD ============ */
+const shortAmt=n=>{const a=Math.abs(n),s=n<0?'-':'';return a>=1e7?s+'₹'+(a/1e7).toFixed(a>=1e8?0:2)+' Cr':a>=1e5?s+'₹'+(a/1e5).toFixed(a>=1e6?1:2)+' L':a>=1e3?s+'₹'+(a/1e3).toFixed(1)+' K':s+'₹'+Math.round(a)};
+const DI={loan:'<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',coin:'<circle cx="12" cy="12" r="9"/><path d="M14.8 9.2A3 3 0 0 0 12 8c-1.7 0-3 .9-3 2s1.3 1.7 3 2 3 .9 3 2-1.3 2-3 2a3 3 0 0 1-2.8-1.2M12 6.5V8M12 16v1.5"/>',
+ gold:'<path d="M3 17h18l-3-6H6z"/><path d="M7 11l2-4h6l2 4"/>',cash:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/>',
+ alert:'<path d="M12 3 2 20h20z"/><path d="M12 10v4.5M12 17.5v.1"/>',plus:'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+ chart:'<path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/>',pay:'<path d="M3 7h18v10H3z"/><path d="M3 11h18M7 15h3"/>'};
+const dIco=(k,sz)=>`<svg viewBox="0 0 24 24" width="${sz||18}" height="${sz||18}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DI[k]||''}</svg>`;
+const cashIn=t=>['payment','renew','close','auction','fee'].includes(t.type)?Math.max(0,(+t.amount||0)-(+t.rnp||0)):0;
+const cashOut=t=>(t.type==='issue'||t.type==='topup')&&!t.rnf?(+t.amount||0):0;
+function dashKpi(label,value,sub,icon,acc,bg,click){return`<div class="kpi${click?' click':''}" style="--acc:${acc}"${click?` onclick="${click}"`:''}><div class="ic" style="background:${bg};color:${acc}">${dIco(icon,19)}</div><div class="lb">${label}</div><div class="v">${value}</div><div class="s">${sub}</div></div>`}
+function dashBars(){
+  const td=today(),M=[];for(let i=5;i>=0;i--){const d=addMonths(td.slice(0,7)+'-01',-i);M.push({k:d.slice(0,7),out:0,inn:0})}
+  for(const l of db.loans)for(const t of l.txns||[]){const m=M.find(x=>x.k===String(t.date).slice(0,7));if(!m)continue;m.out+=cashOut(t);m.inn+=cashIn(t)}
+  const mx=Math.max(1,...M.map(m=>Math.max(m.out,m.inn))),W=600,H=210,L=46,B=26,ch=H-B-12,cw=(W-L)/M.length,bw=Math.min(26,cw/3.2);
+  const grid=[0,.25,.5,.75,1].map(f=>{const y=12+ch-ch*f;return`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-width="1"/><text x="${L-6}" y="${y+4}" text-anchor="end" font-size="10.5" fill="var(--mut)">${f?shortAmt(mx*f).replace('₹',''):'0'}</text>`}).join('');
+  const bars=M.map((m,i)=>{const x=L+i*cw+cw/2,h1=ch*m.out/mx,h2=ch*m.inn/mx,lab=mLabel(m.k).split(' ')[0].slice(0,3);
+    return`<rect x="${x-bw-2}" y="${12+ch-h1}" width="${bw}" height="${Math.max(h1,m.out?1.5:0)}" rx="3" fill="#1c3a70"><title>${mLabel(m.k)} disbursed: ${money(m.out)}</title></rect><rect x="${x+2}" y="${12+ch-h2}" width="${bw}" height="${Math.max(h2,m.inn?1.5:0)}" rx="3" fill="#c9972e"><title>${mLabel(m.k)} collected: ${money(m.inn)}</title></rect><text x="${x}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--mut)">${lab}</text>`}).join('');
+  const tot=M.reduce((s,m)=>[s[0]+m.out,s[1]+m.inn],[0,0]);
+  return`<div class="dcard"><div class="dch"><h3>Disbursed and collected <small>last 6 months</small></h3><div class="lgd"><span><i style="background:#1c3a70"></i>Disbursed ${shortAmt(tot[0])}</span><span><i style="background:#c9972e"></i>Collected ${shortAmt(tot[1])}</span></div></div>
+   <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Disbursed and collected by month">${grid}${bars}</svg></div>`}
+function dashAge(act){
+  const td=today(),G=[['0–30 days',0,30],['31–90 days',31,90],['91–180 days',91,180],['181–365 days',181,365],['Over 1 year',366,1e9]].map(([l,a,b])=>({l,a,b,n:0,p:0}));
+  for(const l of act){const d=days(l.date,td),g=G.find(x=>d>=x.a&&d<=x.b)||G[4];g.n++;g.p+=l.principal}
+  const mx=Math.max(1,...G.map(g=>g.p)),tot=G.reduce((s,g)=>s+g.p,0),C=['#1c3a70','#2f5aa8','#c9972e','#d9822b','#b42318'];
+  return`<div class="dcard"><div class="dch"><h3>Loan book by age</h3><span class="lgd">${act.length} loans · ${shortAmt(tot)}</span></div>
+   ${G.map((g,i)=>`<div class="ager"><div class="agl">${g.l}<small>${g.n} loan${g.n===1?'':'s'}</small></div><div class="agb"><span style="width:${(g.p/mx*100).toFixed(1)}%;background:${C[i]}"></span></div><div class="agv">${shortAmt(g.p)}<small>${tot?Math.round(g.p/tot*100):0}%</small></div></div>`).join('')}</div>`}
+function dashRecent(){
+  const T=[];for(const l of db.loans)for(const t of l.txns||[])if(!t.rnf)T.push({l,t});
+  T.sort((a,b)=>String(b.t.date).localeCompare(String(a.t.date))||(b.l.txns.indexOf(b.t)-a.l.txns.indexOf(a.t)));
+  const LB={issue:['New loan','#1c3a70'],topup:['Top-up','#2f5aa8'],payment:['Payment','#087443'],renew:['Renewal','#7a5a12'],close:['Closed','#374151'],auction:['Auction','#b42318'],fee:['Fee','#6b7280']};
+  const R=T.filter(x=>LB[x.t.type]).slice(0,8);
+  return`<div class="dcard"><div class="dch"><h3>Recent activity</h3><a href="#loans" class="lgd">All loans ›</a></div>${R.length?`<div class="rlist">${R.map(({l,t})=>{const c=getCust(l.custId)||{},b=LB[t.type],out=cashOut(t)>0;
+    return`<div class="ritem click" onclick="viewLoan('${esc(l.id)}')"><span class="rb" style="color:${b[1]};background:${b[1]}14">${b[0]}</span><div class="rm"><b>${esc(c.name||'')}</b><small>${esc(l.no)} · ${dmy(t.date)}</small></div><div class="ra" style="color:${out?'var(--ink)':'var(--grn)'}">${out?'':'+'}${fmt(t.type==='close'||t.type==='renew'?cashIn(t):t.amount)}</div></div>`}).join('')}</div>`:'<div style="color:var(--mut)">No loan entries yet.</div>'}</div>`}
 function dash(){
-  const act=db.loans.filter(live);
-  const out=act.reduce((s,l)=>s+l.principal,0);
-  const intr=act.reduce((s,l)=>s+dues(l).charges,0);
-  const gold=act.reduce((s,l)=>s+l.netWt,0);
-  const od=act.filter(isOverdue);
-  const td=today();
-  let colIn=0;db.loans.forEach(l=>l.txns.forEach(t=>{if(t.date===td&&['payment','renew','close','auction','fee'].includes(t.type))colIn+=t.amount}));
+  const act=db.loans.filter(live),td=today(),ym=td.slice(0,7);
+  const out=act.reduce((s,l)=>s+l.principal,0),intr=act.reduce((s,l)=>s+dues(l).charges,0),gold=act.reduce((s,l)=>s+l.netWt,0),mv=act.reduce((s,l)=>s+mktValue(l),0);
+  const od=act.filter(isOverdue),odP=od.reduce((s,l)=>s+l.principal,0);
+  let colIn=0,nIn=0,outT=0,mOut=0,mNew=0;for(const l of db.loans)for(const t of l.txns||[]){const ci=cashIn(t);if(t.date===td&&ci){colIn+=ci;nIn++}if(t.date===td)outT+=cashOut(t);if(String(t.date).slice(0,7)===ym){mOut+=cashOut(t);if(t.type==='issue'&&!t.rnf)mNew++}}
   const soon=act.filter(l=>!isOverdue(l)&&days(td,l.maturity)<=7).sort((a,b)=>a.maturity.localeCompare(b.maturity));
-  const fm=firstMonthDue(td,state.fmDays||5),bd=birthdaysAhead(td,state.bdDays??7),bdToday=bd.filter(x=>!x.left);
-  return`<h2>Dashboard</h2>${upiPayCard()}${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the list below.</div>`:''}${goldRateCard()}${backupReminder()}
+  const fm=firstMonthDue(td,state.fmDays||5),bd=birthdaysAhead(td,state.bdDays??7),bdToday=bd.filter(x=>!x.left),unv=act.filter(l=>((l.packet||{}).ver||'pending')!=='verified').length;
+  const h=new Date().getHours(),hi=h<12?'Good morning':h<17?'Good afternoon':'Good evening',nm=curUser?(curUser.name||curUser.username||'').split(' ')[0]:'';
+  const tabs=[['fm','First month due',fm.length,false],['od','Overdue',od.length,true],['soon','Maturing in 7 days',soon.length,false],['bd','Birthdays',bd.length,false]];
+  const tab=tabs.some(x=>x[0]===state.dashTab)?state.dashTab:(fm.length?'fm':od.length?'od':soon.length?'soon':'fm');
+  const panel=tab==='fm'?`<p class="dnote">First month interest due within ${state.fmDays||5} days (${fm.length})</p>${firstMonthTable(fm)}`:tab==='od'?`<p class="dnote">Overdue (${od.length})${od.length>10?' · showing the 10 oldest':''}</p>${loanTable(od.sort((a,b)=>a.maturity.localeCompare(b.maturity)).slice(0,10))}`
+    :tab==='soon'?`<p class="dnote">Maturing within 7 days (${soon.length})</p>${loanTable(soon)}`:`<p class="dnote">Customer birthdays ${(state.bdDays??7)?'within '+(state.bdDays??7)+' days':'today'} (${bd.length})</p>${birthdayTable(bd)}`;
+  return`<div class="dhead"><div><h2>${hi}${nm?', '+esc(nm):''}</h2><div class="dsub">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${esc(db.settings.company||'')}</div></div>
+   <div class="qa">${navOK('newloan')&&can('l_new')?`<button onclick="location.hash='newloan'">${dIco('plus')} New loan</button>`:''}<button class="sec" onclick="location.hash='loans'">${dIco('pay')} Receive payment</button>${can('customer')?`<button class="sec" onclick="editCust()">${dIco('user')} Add customer</button>`:''}${navOK('reports')?`<button class="sec" onclick="location.hash='reports'">${dIco('chart')} Reports</button>`:''}</div></div>
+  ${upiPayCard()}${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the Birthdays tab below.</div>`:''}${goldRateCard()}${backupReminder()}
   ${db.settings.gold24>0?'':`<div class="warn"><b>Set today's gold rate first.</b> Open <a href="#setup">Settings</a> and enter the 24K gold rate per gram so loan values can be calculated.</div>`}
-  <div class="grid">
-   <div class="stat"><span>Active loans</span><b>${act.length}</b></div>
-   <div class="stat"><span>Principal outstanding</span><b>${money(out)}</b></div>
-   <div class="stat"><span>Interest &amp; charges receivable</span><b>${money(intr)}</b></div>
-   <div class="stat"><span>Gold held (net)</span><b>${fmt(gold)} g</b></div>
-   <div class="stat"><span>Overdue loans</span><b style="color:var(--red)">${od.length}</b></div>
-   <div class="stat"><span>Collected today</span><b>${money(colIn)}</b></div>
-   <div class="stat"><span>Packets not verified</span><b>${act.filter(l=>((l.packet||{}).ver||'pending')!=='verified').length}</b></div>
+  <div class="kpis">
+   ${dashKpi('Principal outstanding',money(out),`${act.length} active loan${act.length===1?'':'s'}${act.length?' · average '+shortAmt(out/act.length):''}`,'loan','#1c3a70','#1c3a7014',"location.hash='loans'")}
+   ${dashKpi('Interest receivable',money(intr),'Interest and charges accrued to date','coin','#7a5a12','#c9972e1f')}
+   ${dashKpi('Gold held',fmt(gold)+' g',`Market value ${shortAmt(mv)}${mv?' · LTV '+Math.round(out/mv*100)+'%':''}`,'gold','#a87a1c','#c9972e1f',"location.hash='stock'")}
+   ${dashKpi('Collected today',money(colIn),`${nIn} receipt${nIn===1?'':'s'}${outT?' · disbursed '+shortAmt(outT):''}`,'cash','#087443','#0874431a')}
+   ${dashKpi('Overdue',`<span style="color:${od.length?'var(--red)':'inherit'}">${od.length}</span>`,od.length?`${shortAmt(odP)} principal past maturity`:'No loan past maturity','alert','#b42318','#b423181a',navOK('overdue')?"location.hash='overdue'":'')}
+   ${dashKpi('This month',`${mNew} new loan${mNew===1?'':'s'}`,`${shortAmt(mOut)} disbursed${unv?` · ${unv} packet${unv===1?'':'s'} not verified`:''}`,'plus','#2f5aa8','#2f5aa81a')}
   </div>
-  <h3>Customer birthdays ${(state.bdDays??7)?'within '+(state.bdDays??7)+' days':'today'} (${bd.length})</h3>${birthdayTable(bd)}
-  <h3>First month interest due within ${state.fmDays||5} days (${fm.length})</h3>${firstMonthTable(fm)}
-  <h3>Overdue (${od.length})</h3>${loanTable(od.sort((a,b)=>a.maturity.localeCompare(b.maturity)).slice(0,10))}
-  <h3>Maturing within 7 days (${soon.length})</h3>${loanTable(soon)}`;
+  <div class="dgrid">${dashBars()}${dashAge(act)}</div>
+  <div class="dgrid"><div class="dcard dfu"><div class="dtabs" role="tablist">${tabs.map(([k,l,n,red])=>`<button role="tab" aria-selected="${k===tab}" class="${k===tab?'on':''}" onclick="state.dashTab='${k}';refresh()">${l}<span class="n${red&&n?' r':''}">${n}</span></button>`).join('')}</div>${panel}</div>${dashRecent()}</div>`;
 }
 
 // Loans that complete their first month (day 30 from the loan date) in the next few days and have paid no interest yet.
@@ -2964,6 +3040,7 @@ async function verifyQRSig(o){
 }
 let qrLast=null;
 async function scanAadhaarQR(file){
+  {const cb=$('#ciQrBox');if(cb&&cb.offsetParent!==null)return scanCustQR(file)}
   const box=$('#qrBox');if(!box||!draft)return;box.innerHTML='<div class="card" style="margin:6px 0">Reading the QR…</div>';
   try{
     const t=typeof file==='string'?file:await readQRText(file);
@@ -3371,7 +3448,7 @@ async function openWebcam(slot){
     if(m.style.display!=='flex'){closeCam();return}
     $('#camBody').innerHTML=`<video id="camV" autoplay playsinline muted style="width:100%;border-radius:8px;background:#000"></video>
      <div class="tools"><button onclick="snapCam()">Capture</button>${slotMulti(slot)?'<small style="color:var(--mut);align-self:center">Capture as many as you need, then close.</small>':''}</div>`;
-    $('#camV').srcObject=camStream;if(slot==='qr'){const cb=$('#camBody .tools');if(cb)cb.insertAdjacentHTML('afterbegin','<small style="color:var(--mut);align-self:center">Reading automatically… or press Capture.</small>');qrLiveStart()}
+    $('#camV').srcObject=camStream;if(slot==='qr'||slot==='cqr'){const cb=$('#camBody .tools');if(cb)cb.insertAdjacentHTML('afterbegin','<small style="color:var(--mut);align-self:center">Reading automatically… or press Capture.</small>');qrLiveStart()}
   }catch(e){
     $('#camBody').innerHTML=`<p style="margin-top:0"><b>The webcam could not be opened.</b> Allow the camera for this page (the camera icon in the address bar), and check that a webcam is connected and not in use by another app.</p>
      <p style="color:var(--mut)">Take the picture with your computer's camera app (Windows: <b>Camera</b>, Mac: <b>Photo Booth</b>), then choose <b>Browse file</b> here, or copy the picture and press <b>Paste</b>. On a phone or tablet, <b>Take photo</b> opens the camera directly.</p>
@@ -3393,7 +3470,7 @@ document.addEventListener('paste',e=>{
 });
 async function gotPhotos(slot,files){if(!need('photo'))return;
   if(slot==='logo')return setLogo(files[0]);
-  if(slot==='qr')return scanAadhaarQR(files[0]);
+  if(slot==='qr'||slot==='cqr')return scanAadhaarQR(files[0]);
   const idCopy=slot==='na'||slot==='ci';   // ID cards keep more detail so the numbers stay readable
   const blobs=[];for(const f of files){try{blobs.push(await (idCopy?compress(f,1600,.82):compress(f)))}catch(e){toast(/\.(heic|heif)$/i.test(f.name||'')||/heic|heif/i.test(f.type||'')?'This is an iPhone HEIC photo, which this browser cannot open. Use "Take photo", or send the photo as JPG (iPhone: Settings › Camera › Formats › Most Compatible).':'Could not read that image: '+(f.name||'file'))}}
   if(!blobs.length)return;
@@ -3488,16 +3565,17 @@ function customers(){
   <div class="tools" style="align-items:end"><div style="flex:1;min-width:200px"><label for="custQ">Search (name, phone, ID or address)</label><input id="custQ" value="${esc(state.custQ||'')}" oninput="state.custQ=this.value;clearTimeout(window.__cq);window.__cq=setTimeout(()=>{refresh();const x=$('#custQ');if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length)}},300)"></div><small style="color:var(--mut)">${list.length} customer${list.length===1?'':'s'}</small></div>
   <div class="card tw"><table><thead><tr><th>Customer</th><th></th><th class="n">Loans</th></tr></thead><tbody>${
   shown.length?shown.map(c=>`<tr><td style="min-width:200px">${c.photo?`<img class="avatar" src="${blob(c.photo)}" alt="" onerror="this.remove()">`:''}<b>${esc(c.name)}</b>${c.phone?` · <a href="tel:${esc(String(c.phone).replace(/[^\d+]/g,''))}">${esc(c.phone)}</a>`:''}
-    ${c.idNo||c.idType?`<br><small style="color:var(--mut)">${esc(c.idType)} ${esc(c.idNo)}</small>`:''}${c.kycQR&&c.kycQR.ok===true?' <small style="color:var(--grn,green)">QR ✓</small>':''}${c.addr?`<br><small style="color:var(--mut)">${esc(c.addr)}</small>`:''}</td>
+    ${c.idNo||c.idType?`<br><small style="color:var(--mut)">${esc(c.idType)} ${esc(c.idNo)}</small>`:''}${kycMini(c)}${c.addr?`<br><small style="color:var(--mut)">${esc(c.addr)}</small>`:''}</td>
     <td class="nw"><button class="sec sm" onclick="editCust('${esc(c.id)}')">Edit</button>${((c.docs||[]).length||c.kycQR)&&can('customer')?` <button class="sec sm" onclick="viewDocs('${esc(c.id)}')">Documents (${(c.docs||[]).length})</button>`:''}${can('admin')&&portalOn()?` <button class="sec sm" onclick="portalPinBox('${esc(c.id)}')">App PIN</button>`:''}</td>
     <td class="n">${db.loans.filter(l=>l.custId===c.id).length}</td></tr>`).join(''):`<tr><td colspan="3" style="color:var(--mut)">${list.length?'No customer matches the search.':'No customers yet. Add one here or when you issue a loan.'}</td></tr>`}</tbody></table></div>`;
 }
 function editCust(id){if(!need('customer'))return;
-  const c=id?getCust(id):{};cePhoto=null;ciDocs.forEach(d=>URL.revokeObjectURL(d.url));ciDocs=[];ciRemove=new Set();ciCust=id||'';
+  const c=id?getCust(id):{};cePhoto=null;ciQR=null;ciDocs.forEach(d=>URL.revokeObjectURL(d.url));ciDocs=[];ciRemove=new Set();ciCust=id||'';
   openModal(`<h2>${id?'Edit':'Add'} customer</h2><div class="row"><div><label for="cName">Full name *</label><input id="cName" value="${esc(c.name)}"></div><div><label for="cPhone">Phone *</label><input id="cPhone" value="${esc(c.phone)}"></div>
   <div><label for="cIdT">ID type</label><input id="cIdT" value="${esc(c.idType||'Aadhaar')}"></div><div><label for="cIdN">ID number</label><input id="cIdN" value="${esc(c.idNo)}"></div>
   ${assetsNS?`<div style="grid-column:1/-1"><span class="lab">Photo (optional)</span>${photoBtns('ce')}<div id="cePrev">${c.photo?`<img class="thumb" src="${blob(c.photo)}" alt="Current photo" onerror="this.remove()">`:''}</div></div>
   <div style="grid-column:1/-1"><span class="lab">ID documents (photos): Aadhaar, passport, ration card or any other</span><label for="ciDocType" style="font-size:12px">Document type (choose or type)</label>${docTypeBox('ciDocType')}${photoBtns('ci')}<div id="ciPrev" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>`:''}
+  <div style="grid-column:1/-1"><span class="lab">Aadhaar verification</span><div id="ciKyc">${kycBadge(c)}</div><div class="tools" style="margin:4px 0"><button type="button" class="sm" onclick="takePhoto('cqr')">Scan Aadhaar QR</button><button type="button" class="sec sm" onclick="browsePhoto('cqr')">QR from file</button></div><div id="ciQrBox"></div><small style="color:var(--mut)">Scan the QR code on the Aadhaar card or e-Aadhaar. The app checks UIDAI's digital signature on this device; only the result is saved.</small></div>
   <div><label for="cDob">Date of birth</label><input type="date" id="cDob" max="${today()}" value="${esc(c.dob||'')}"></div>
   <div style="grid-column:1/-1"><label for="cAddr">Address</label><input id="cAddr" value="${esc(c.addr)}"></div></div>
   <div id="cErr" class="err"></div><div class="tools"><button onclick="saveCust('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
@@ -3517,6 +3595,7 @@ async function saveCust(id){if(!need('customer'))return;
     catch(e){[pid,...added.map(x=>x.photo)].forEach(x=>x&&assetsNS&&assetsNS.delete(x).catch(()=>{}));$('#cErr').textContent=upErr(e)+'. Remove the new document photos or try again.';return}}
   let cust;
   if(id){cust=getCust(id);Object.assign(cust,o)}else{cust=Object.assign({id:uid(),created:today()},o);addDoc('customers',cust)}
+  if(ciQR)cust.kycQR={on:today(),ok:ciQR.ok,last4:ciQR.last4,by:curUser?curUser.username:''};
   if(pid){const old=cust.photo;cust.photo=pid;if(old&&assetsNS)assetsNS.delete(old).catch(()=>{})}
   if(id||added.length){const gone=(cust.docs||[]).filter(d=>ciRemove.has(d.id));cust.docs=keep.concat(added);if(!cust.docs.length)delete cust.docs;
     if(assetsNS)gone.forEach(d=>assetsNS.delete(d.photo).catch(()=>{}))}
@@ -3580,8 +3659,8 @@ function seedChart(){ // saves the default chart the first time money moves; fix
   DEFAULT_CHART.forEach(r=>addDoc('accounts',mkAcc(r)));save();
 }
 function cbAccts(){return accts().filter(a=>a.active!==false&&(a.kind==='cash'||a.kind==='bank')).sort((a,b)=>String(a.code).localeCompare(b.code))}
-function cbOptions(sel){return cbAccts().map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${a.kind==='cash'?'Cash':'Bank'} — ${esc(a.name)}</option>`).join('')}
-function accOptions(sel,filter){return accTree(accts().filter(a=>a.active!==false&&(!filter||filter(a)))).map(({a,depth})=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${'\u00a0\u00a0\u00a0'.repeat(depth)}${depth?'└ ':''}${esc(a.code)} ${esc(a.name)}</option>`).join('')}
+function cbOptions(sel){return cbAccts().filter(a=>!a.noPost||a.id===sel).map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${a.kind==='cash'?'Cash':'Bank'} — ${esc(a.name)}</option>`).join('')}
+function accOptions(sel,filter){return accTree(accts().filter(a=>a.active!==false&&(!filter||filter(a)))).map(({a,depth})=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}${a.noPost&&a.id!==sel?' disabled':''}>${'\u00a0\u00a0\u00a0'.repeat(depth)}${depth?'└ ':''}${esc(a.code)} ${esc(a.name)}${a.noPost?' (closed for entries)':''}</option>`).join('')}
 
 const JL=(a,amt)=>amt>=0?{a,dr:r2(amt),cr:0}:{a,dr:0,cr:r2(-amt)}; // signed: + debit, − credit
 function buildEntries(){
@@ -3673,7 +3752,7 @@ function chartHTML(){
   <div class="tools"><button onclick="editAcct()">+ Add account</button><button class="sec" onclick="addBankAcct()">+ Add bank account</button></div>
   ${TYPES.map(([ty,lab])=>{const rows=A.filter(a=>a.type===ty).sort((a,b)=>String(a.code).localeCompare(b.code));
    return`<h3>${lab}</h3><div class="card tw"><table><thead><tr><th>Code</th><th>Account</th><th>Ledger</th><th class="n">Opening</th><th class="n">Balance today</th><th></th></tr></thead><tbody>${
-   accTree(rows).map(({a,depth,kids})=>{const b=kids?[a.id,...accDescendants(a.id,rows)].reduce((s,x)=>s+(bal.get(x)||0),0):bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td><span style="display:inline-block;padding-left:${depth*18}px">${depth?'<span style="color:var(--mut)">└ </span>':''}${kids?'<b>'+esc(a.name)+'</b>':esc(a.name)}</span>${kids?' <small style="color:var(--mut)">(with sub-accounts)</small>':''}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td class="nw"><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> ${can('ac_chart')?`<button class="sec sm" title="Add a sub-account under ${esc(a.name)}" onclick="editAcct(null,{parent:'${esc(a.id)}',type:'${a.type}'})">+ Sub</button> `:''}<button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
+   accTree(rows).map(({a,depth,kids})=>{const b=kids?[a.id,...accDescendants(a.id,rows)].reduce((s,x)=>s+(bal.get(x)||0),0):bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td><span style="display:inline-block;padding-left:${depth*18}px">${depth?'<span style="color:var(--mut)">└ </span>':''}${kids?'<b>'+esc(a.name)+'</b>':esc(a.name)}</span>${kids?' <small style="color:var(--mut)">(with sub-accounts)</small>':''}${a.noPost?' <span class="b closed" title="Not used in new entries">Closed for entries</span>':''}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td class="nw"><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> ${can('ac_chart')?`<button class="sec sm" title="Add a sub-account under ${esc(a.name)}" onclick="editAcct(null,{parent:'${esc(a.id)}',type:'${a.type}'})">+ Sub</button> `:''}<button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
   <small style="color:var(--mut)">Opening balances are amounts before you started using this software: enter them on the normal side (debit for assets and expenses, credit for the others). Loan principal and interest receivable come from the loan records, so leave those at zero.</small>`;
 }
 function addBankAcct(){if(!need('ac_chart'))return;
@@ -3688,6 +3767,7 @@ function editAcct(id,preset){if(!need('ac_chart'))return;
   <div><label for="acType">Type</label><select id="acType" ${a.sys?'disabled':''}>${TYPES.map(([v,l])=>`<option value="${v}" ${a.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div><label for="acKind">Cash / bank ledger</label><select id="acKind" ${a.sys==='cash'||a.sys==='bank1'?'disabled':''}><option value="">No</option><option value="cash" ${a.kind==='cash'?'selected':''}>Cash ledger</option><option value="bank" ${a.kind==='bank'?'selected':''}>Bank ledger</option></select></div>
   <div><label for="acOpen">Opening balance (₹)</label><input id="acOpen" type="number" step="0.01" value="${esc(a.open||0)}" ${a.sys==='ap'?'disabled title="Total of the parties\' opening balances"':''}>${a.sys==='ap'?'<small>Set each party\'s opening balance in Accounts › Parties.</small>':''}</div>
+  <div><label for="acPost">Entries</label><select id="acPost"><option value="1">Open: can be used in entries</option><option value="0" ${a.noPost?'selected':''}>Closed: not used in new entries</option></select><small style="color:var(--mut)">Close a main account to post only to its sub-accounts, or close an account you no longer use. Existing entries stay.</small></div>
   <div><label for="acAct">Status</label><select id="acAct" ${a.sys?'disabled':''}><option value="1">Active</option><option value="0" ${a.active===false?'selected':''}>Inactive</option></select></div></div>
   <div id="acErr" class="err"></div><div class="tools"><button onclick="saveAcct('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);acParChg()
 }
@@ -3704,7 +3784,8 @@ async function saveAcct(id){if(!need('ac_chart'))return;
   if(pa&&a0&&a0.type!==pa.type&&(a0.sys||accDescendants(id).size))return e('This account is '+(TYPES.find(x=>x[0]===a0.type)||[,''])[1].toLowerCase()+'. Choose a main account of the same type.');
   if(id&&a0&&type!==a0.type&&accDescendants(id).size)return e('This account has sub-accounts. Move them first, or keep the same type.');
   if(kind&&type!=='asset')return e('Cash and bank ledgers must be asset accounts.');
-  const o={code,name,parent:parent||'',open:r2(parseFloat($('#acOpen').value)||0)};
+  const o={code,name,parent:parent||'',noPost:$('#acPost')?$('#acPost').value==='0':false,open:r2(parseFloat($('#acOpen').value)||0)};
+  if(o.noPost&&kind&&cbAccts().filter(x=>x.id!==id&&!x.noPost).length===0)return e('Keep at least one cash or bank ledger open for entries.');
   {const a0=id&&maps.accounts.get(id);if(id!==AP&&(a0?+a0.open||0:0)!==o.open&&!await lockGuard('0000-01-01','opening balance of '+name))return}
   if(id&&id===AP)delete o.open;
   if(id){const a=maps.accounts.get(id);if(!a)return e('Account not found.');Object.assign(a,o);if(!a.sys){a.type=type;a.kind=kind;a.active=$('#acAct').value==='1'}else if(a.sys!=='cash'&&a.sys!=='bank1'){a.kind=kind}}
@@ -3783,6 +3864,7 @@ async function saveVoucher(type,id){if(!need('ac_vch'))return;
     else if(type==='bill'){const ac=$('#vAc').value,p=$('#vParty').value;if(!p)return e('Choose the party.');if(!ac)return e('Choose what the bill is for.');lines=[{a:ac,dr:amt,cr:0},{a:AP,dr:0,cr:amt,p}]}
     else{const cb=$('#vCb').value,ac=$('#vAc').value,p=ac===AP?$('#vParty').value:'';if(ac===AP&&!p)return e('Choose the party.');lines=type==='payment'?[{a:ac,dr:amt,cr:0},{a:cb,dr:0,cr:amt}]:[{a:cb,dr:amt,cr:0},{a:ac,dr:0,cr:amt}];if(p)lines.forEach(x=>{if(x.a===AP)x.p=p});state.acc=cb}
   }
+  {const ov=id&&maps.vouchers.get(id),was=new Set(ov?ov.lines.map(x=>x.a):[]),bad=lines.find(x=>!was.has(x.a)&&(accts().find(a=>a.id===x.a)||{}).noPost);if(bad)return e(accName(bad.a)+' is closed for entries. Choose another account, or open it in Accounts › Chart of accounts.')}
   seedChart();ensureAP();
   if(id){const v=maps.vouchers.get(id);if(!v)return e('This voucher no longer exists.');Object.assign(v,{type,date,narr,lines,att:attTake(),editedBy:curUser?curUser.username:''});save();closeModal();toast('Voucher '+v.no+' updated');refresh();return}
   const pre=VT[type][0],nums=db.vouchers.filter(v=>v.type===type).map(v=>parseInt(String(v.no).replace(/\D/g,''))||0);
