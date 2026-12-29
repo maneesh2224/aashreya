@@ -1198,7 +1198,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='29-12-2026 20:45';
+const APP_BUILD='29-12-2026 21:20';
 let newBuild='';
 let selfUp=false;
 async function checkUpdate(){
@@ -3174,8 +3174,8 @@ function renderPhotos(){
   let src=draft.custPhoto&&draft.custPhoto.url,saved=false;
   const sel=$('#nCust')&&$('#nCust').value;
   if(!src&&sel){const c=getCust(sel);if(c&&c.photo){src=blob(c.photo);saved=true}}
-  cp.innerHTML=src?`<img class="thumb" src="${src}" alt="Customer photo" onerror="this.remove()">${saved?'<small>Saved photo (take or browse a new one to replace it)</small>':`<button class="red sm" onclick="URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto=null;renderPhotos()">Remove</button>`}`:'';
-  op.innerHTML=draft.orn.map((d,i)=>`<div><img class="thumb" src="${d.url}" alt="Ornament photo"><button class="red sm" onclick="URL.revokeObjectURL(draft.orn[${i}].url);draft.orn.splice(${i},1);renderPhotos()">Remove</button></div>`).join('');
+  cp.innerHTML=src?`<img class="thumb" src="${src}" alt="Customer photo" onerror="this.remove()">${saved?'<small>Saved photo (take or browse a new one to replace it)</small>':`<button class="red sm" onclick="window.URL.revokeObjectURL(draft.custPhoto.url);draft.custPhoto=null;renderPhotos()">Remove</button>`}`:'';
+  op.innerHTML=draft.orn.map((d,i)=>`<div><img class="thumb" src="${d.url}" alt="Ornament photo"><button class="red sm" onclick="window.URL.revokeObjectURL(draft.orn[${i}].url);draft.orn.splice(${i},1);renderPhotos()">Remove</button></div>`).join('');
   const ip=$('#idPrev');if(!ip)return;
   const sc=sel&&getCust(sel),sdocs=((sc&&sc.docs)||[]).filter(d=>blob(d.photo));
   if(sc&&docIds(sc).some(x=>!blob(x)))ensurePhotos(docIds(sc)).then(()=>{if($('#nCust')&&$('#nCust').value===sel&&docIds(sc).some(x=>blob(x)))renderPhotos()}).catch(()=>{});
@@ -3613,7 +3613,7 @@ function ciRender(){
   const p=$('#ciPrev');if(!p)return;const c=ciCust&&getCust(ciCust);
   const saved=((c&&c.docs)||[]).filter(d=>!ciRemove.has(d.id));
   p.innerHTML=saved.map(d=>`<div><small>${esc(d.type)}</small><img class="thumb" src="${blob(d.photo)}" alt="${esc(d.type)} copy" onerror="this.remove()"><button class="red sm" onclick="ciRemove.add('${esc(d.id)}');ciRender()">Remove</button></div>`).join('')
-   +ciDocs.map((d,i)=>`<div><small>${esc(d.type)} (new)</small><img class="thumb" src="${d.url}" alt="${esc(d.type)} copy"><button class="red sm" onclick="URL.revokeObjectURL(ciDocs[${i}].url);ciDocs.splice(${i},1);ciRender()">Remove</button></div>`).join('')
+   +ciDocs.map((d,i)=>`<div><small>${esc(d.type)} (new)</small><img class="thumb" src="${d.url}" alt="${esc(d.type)} copy"><button class="red sm" onclick="window.URL.revokeObjectURL(ciDocs[${i}].url);ciDocs.splice(${i},1);ciRender()">Remove</button></div>`).join('')
    +(ciRemove.size||ciDocs.length?'<div style="width:100%"><small style="color:var(--mut)">Changes to documents are saved when you press Save.</small></div>':'');
 }
 async function viewDocs(id){if(!need('customer'))return;
@@ -3744,10 +3744,10 @@ function accounts(){
 function chartHTML(){
   const bal=balances(today()),A=accts();
   return`${db.accounts.length?'':`<div class="warn">This is the standard chart of accounts. It is saved automatically with your first loan or payment, or now with <button class="sm" onclick="seedChart();refresh()">Save chart now</button></div>`}
-  <div class="tools"><button onclick="editAcct()">+ Add account</button><button class="sec" onclick="addBankAcct()">+ Add bank account</button></div>
+  <div class="tools"><button onclick="editAcct()">+ Add account</button><button class="sec" onclick="addBankAcct()">+ Add bank account</button>${accts().some(a=>a.parent)?'<button class="sec" onclick="accFoldAll(true)">Hide all sub-accounts</button><button class="sec" onclick="accFoldAll(false)">Show all sub-accounts</button>':''}</div>
   ${TYPES.map(([ty,lab])=>{const rows=A.filter(a=>a.type===ty).sort((a,b)=>String(a.code).localeCompare(b.code));
    return`<h3>${lab}</h3><div class="card tw"><table><thead><tr><th>Code</th><th>Account</th><th>Ledger</th><th class="n">Opening</th><th class="n">Balance today</th><th></th></tr></thead><tbody>${
-   accTree(rows).map(({a,depth,kids})=>{const b=kids?[a.id,...accDescendants(a.id,rows)].reduce((s,x)=>s+(bal.get(x)||0),0):bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td><span style="display:inline-block;padding-left:${depth*18}px">${depth?'<span style="color:var(--mut)">└ </span>':''}${kids?'<b>'+esc(a.name)+'</b>':esc(a.name)}</span>${kids?' <small style="color:var(--mut)">(with sub-accounts)</small>':''}${a.noPost?' <span class="b closed" title="Not used in new entries">Closed for entries</span>':''}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td class="nw"><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> ${can('ac_chart')?`<button class="sec sm" title="Add a sub-account under ${esc(a.name)}" onclick="editAcct(null,{parent:'${esc(a.id)}',type:'${a.type}'})">+ Sub</button> `:''}<button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
+   accTree(rows).filter(({a})=>!accHidden(a)).map(({a,depth,kids})=>{const b=kids?[a.id,...accDescendants(a.id,rows)].reduce((s,x)=>s+(bal.get(x)||0),0):bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td><span style="display:inline-block;padding-left:${depth*18}px">${accTog(a,kids,rows)}${depth?'<span style="color:var(--mut)">└ </span>':''}${kids?'<b>'+esc(a.name)+'</b>':esc(a.name)}</span>${kids?` <small style="color:var(--mut)">(${accFoldSet().has(a.id)?accDescendants(a.id,rows).size+' sub-account'+(accDescendants(a.id,rows).size===1?'':'s')+' hidden':'with sub-accounts'})</small>`:''}${a.noPost?' <span class="b closed" title="Not used in new entries">Closed for entries</span>':''}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td class="nw"><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> ${can('ac_chart')?`<button class="sec sm" title="Add a sub-account under ${esc(a.name)}" onclick="editAcct(null,{parent:'${esc(a.id)}',type:'${a.type}'})">+ Sub</button> `:''}<button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
   <small style="color:var(--mut)">Opening balances are amounts before you started using this software: enter them on the normal side (debit for assets and expenses, credit for the others). Loan principal and interest receivable come from the loan records, so leave those at zero.</small>`;
 }
 function addBankAcct(){if(!need('ac_chart'))return;
@@ -4938,6 +4938,17 @@ async function updateThisFile(){
   }catch(e){tell('This file could not be updated here. Open the website and download the new file, then replace "'+name+'" in your OneDrive folder with it.')}
 }
 async function fileHere(){try{if(WEB||!dirH||location.protocol!=='file:')return false;await dirH.getFileHandle(decodeURIComponent(location.pathname.split('/').pop()||''));return true}catch(e){return false}}
+
+/* ============ CHART OF ACCOUNTS: fold sub-accounts under their main account ============ */
+// Which main accounts are folded is remembered on this computer only.
+let accFold=null;
+const accFoldSet=()=>{if(!accFold){accFold=new Set();try{(JSON.parse(localStorage.getItem('glm_accfold')||'[]')||[]).forEach(x=>accFold.add(x))}catch(e){}}return accFold};
+const accFoldSave=()=>{try{localStorage.setItem('glm_accfold',JSON.stringify([...accFoldSet()]))}catch(e){}};
+function accHidden(a){const F=accFoldSet();if(!F.size)return false;const by=accMapNow();let p=a.parent,n=0;while(p&&n++<30){if(F.has(p))return true;p=(by.get(p)||{}).parent}return false}
+function accToggle(id){const F=accFoldSet();F.has(id)?F.delete(id):F.add(id);accFoldSave();refresh()}
+function accFoldAll(fold){const F=accFoldSet();F.clear();if(fold)accts().forEach(a=>{if(a.parent)F.add(a.parent)});accFoldSave();refresh()}
+function accTog(a,kids,rows){if(!kids)return'<span style="display:inline-block;width:22px"></span>';const f=accFoldSet().has(a.id),n=accDescendants(a.id,rows).size;
+  return`<a href="javascript:void 0" class="acTg" onclick="accToggle('${esc(a.id)}')" aria-expanded="${!f}" title="${f?'Show':'Hide'} the ${n} sub-account${n===1?'':'s'}" style="display:inline-block;width:22px;text-decoration:none;font-weight:700;color:var(--gold-d,#8a6d1a)">${f?'▸':'▾'}</a>`}
 
 const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,hr,accounts,reports,setup,audit:auditPage};
 const AFTER={newloan:()=>{renderItems();if(draft.schemeId&&$('#nScheme'))applyScheme();calcNew();showCustMode()}};
