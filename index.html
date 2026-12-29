@@ -518,7 +518,7 @@ function editUser(id){
   ${id?'':'<div><label for="euPass">Temporary password (6+ characters)</label><input id="euPass" type="text" autocomplete="off"></div>'}</div>
   ${id?'':'<small style="color:var(--mut)">Give the person their login ID and temporary password. They must choose their own password the first time they log in.</small>'}
   ${permBoxes(u)}
-  <div id="euErr" class="err"></div><div class="tools"><button onclick="saveUser('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+  <div id="euErr" class="err"></div><div class="tools"><button onclick="saveUser('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);permMxSync()
 }
 async function saveUser(id){
   if(!need('admin'))return;const e=m=>{$('#euErr').textContent=m};
@@ -1178,7 +1178,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='24-12-2026 13:32';
+const APP_BUILD='29-12-2026 19:02';
 let newBuild='';
 async function checkUpdate(){
   if(!WEB)return;
@@ -1608,11 +1608,11 @@ const canAny=(...a)=>a.some(can);
 const AC_EDIT=PERM_SPLIT.accounts,AC_VIEW=PERM_SPLIT.v_accounts;
 function permBoxes(u){
   const have=new Set(userPerms(u));
-  return`<div id="euPerms" style="${u.role==='admin'?'display:none':''}"><h3>What this login can do</h3>${PERMS.map(([g,L],gi)=>`<div style="margin:6px 0 10px" data-pg="${gi}"><b style="font-size:13px;color:var(--mut)">${g}</b> <a href="javascript:void 0" style="font-size:12px" onclick="permGroup(${gi},true)">tick all</a> · <a href="javascript:void 0" style="font-size:12px" onclick="permGroup(${gi},false)">clear</a>${L.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0"><input type="checkbox" data-perm="${k}" ${have.has(k)?'checked':''} style="width:auto;margin-top:3px"> <span>${t}</span></label>`).join('')}</div>`).join('')}
-  <small style="color:var(--mut)">Dashboard, Loans and Customers can always be viewed. Settings and user management are for administrators only.</small></div>`;
+  return`<div id="euPerms" style="${u.role==='admin'?'display:none':''}"><h3>What this login can do</h3><p style="color:var(--mut);margin:0 0 4px;font-size:13px">Choose the access for each section. The detailed list below shows exactly what is ticked; you can still change single items there.</p>${permMatrixHTML()}<details id="permDet"><summary style="cursor:pointer;font-weight:600;margin:10px 0 4px">Detailed permissions</summary>${PERMS.map(([g,L],gi)=>`<div style="margin:6px 0 10px" data-pg="${gi}"><b style="font-size:13px;color:var(--mut)">${g}</b> <a href="javascript:void 0" style="font-size:12px" onclick="permGroup(${gi},true)">tick all</a> · <a href="javascript:void 0" style="font-size:12px" onclick="permGroup(${gi},false)">clear</a>${L.map(([k,t])=>`<label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:6px 0"><input type="checkbox" data-perm="${k}" onchange="permMxSync()" ${have.has(k)?'checked':''} style="width:auto;margin-top:3px"> <span>${t}</span></label>`).join('')}</div>`).join('')}
+  </details><small style="color:var(--mut)">Dashboard, Loans and Customers can always be viewed. Settings and user management are for administrators only.</small></div>`;
 }
-function permGroup(i,on){document.querySelectorAll(`#euPerms [data-pg="${i}"] [data-perm]`).forEach(c=>{c.checked=on})}
-function rolePreset(r){const box=$('#euPerms');if(!box)return;box.style.display=r==='admin'?'none':'';const s=new Set(PRESET[r]||[]);box.querySelectorAll('[data-perm]').forEach(c=>{c.checked=s.has(c.dataset.perm)})}
+function permGroup(i,on){document.querySelectorAll(`#euPerms [data-pg="${i}"] [data-perm]`).forEach(c=>{c.checked=on});permMxSync()}
+function rolePreset(r){const box=$('#euPerms');if(!box)return;box.style.display=r==='admin'?'none':'';const s=new Set(PRESET[r]||[]);box.querySelectorAll('[data-perm]').forEach(c=>{c.checked=s.has(c.dataset.perm)});permMxSync()}
 function readPerms(){const on=[...document.querySelectorAll('#euPerms [data-perm]')].filter(c=>c.checked).map(c=>c.dataset.perm),S=new Set(on);
   return on.concat(Object.keys(PERM_SPLIT).filter(k=>PERM_SPLIT[k].every(x=>S.has(x))))}
 function permSummary(u){if(u.role==='admin')return'Everything';const p=userPerms(u);const n=PERMS.flatMap(g=>g[1]).filter(x=>p.includes(x[0])).length;return n?n+' permissions':'View only'}
@@ -2504,6 +2504,75 @@ function qrLiveStart(){const run=++qrLive;let busy=false;const v=$('#camV');if(!
       const t=await zxRead(g.getImageData(0,0,c.width,c.height))||await qrVariants(await createImageBitmap(c),zxRead).catch(()=>null);
       if(t&&run===qrLive){qrLive++;closeCam();toast('QR read');scanAadhaarQR(t);return}}catch(e){if(run===qrLive)note.textContent='The QR reader could not be loaded. Check the internet connection, or use "QR from file".'}busy=false}
     setTimeout(tick,300)};tick()}
+/* ============ SUB-ACCOUNTS (chart of accounts tree) ============ */
+// An account can be a sub-account of another account of the same type (Expenses › Office expenses › Stationery).
+// Every account keeps its own entries; a main account's figure in the chart and in the statements is its own
+// balance plus all its sub-accounts. Totals are counted once.
+function accTree(list){
+  const ids=new Set(list.map(a=>a.id)),kids=new Map();
+  for(const a of list){const p=a.parent&&a.parent!==a.id&&ids.has(a.parent)?a.parent:'';if(!kids.has(p))kids.set(p,[]);kids.get(p).push(a)}
+  for(const v of kids.values())v.sort((x,y)=>String(x.code).localeCompare(String(y.code))||String(x.name).localeCompare(String(y.name)));
+  const out=[],seen=new Set(),walk=(p,d)=>{for(const a of kids.get(p)||[]){if(seen.has(a.id))continue;seen.add(a.id);out.push({a,depth:d,kids:(kids.get(a.id)||[]).length});walk(a.id,d+1)}};
+  walk('',0);for(const a of list)if(!seen.has(a.id)){seen.add(a.id);out.push({a,depth:0,kids:0})}
+  return out}
+function accDescendants(id,A){A=A||accts();const out=new Set(),st=[id];while(st.length){const x=st.pop();for(const k of A)if(k.parent===x&&!out.has(k.id)){out.add(k.id);st.push(k.id)}}return out}
+function accPath(id){const A=accts(),m=new Map(A.map(a=>[a.id,a]));const p=[];let a=m.get(id),n=0;while(a&&n++<10){p.unshift(a.name);a=a.parent?m.get(a.parent):null}return p.join(' › ')||accName(id)}
+// Rows for a statement: a main account shows its total (own + sub-accounts); its own entries, if any, show as a row under it.
+function accGroupRows(list,own){
+  const T=accTree(list),tot=new Map(),A=list;
+  const sum=id=>{if(tot.has(id))return tot.get(id);let s=own(A.find(a=>a.id===id))||0;tot.set(id,0);for(const k of A)if(k.parent===id)s+=sum(k.id);s=r2(s);tot.set(id,s);return s};
+  const rows=[];
+  for(const t of T){const total=sum(t.a.id),o=r2(own(t.a)||0);
+    if(t.kids){if(Math.abs(total)<0.005&&!T.some(x=>accDescendants(t.a.id,A).has(x.a.id)&&Math.abs(r2(own(x.a)||0))>0.005)&&Math.abs(o)<0.005)continue;
+      rows.push({a:t.a,depth:t.depth,amt:total,group:true});if(Math.abs(o)>0.005)rows.push({a:t.a,depth:t.depth+1,amt:o,direct:true})}
+    else if(Math.abs(o)>0.005)rows.push({a:t.a,depth:t.depth,amt:o})}
+  // a sub-account shows only when its main account shows
+  return rows.filter(r=>{let p=r.a.parent,ok=true;while(p&&ok){const pa=A.find(a=>a.id===p);if(!pa)break;if(!rows.some(x=>x.a.id===pa.id&&x.group))ok=false;p=pa.parent}return ok||r.depth===0})}
+const accIndent=(r,html)=>{const pad=r.depth*18;const name=r.direct?esc(r.a.name)+' <small style="color:var(--mut)">(entries posted to it directly)</small>':esc(r.a.name);
+  return`<span style="display:inline-block;padding-left:${pad}px">${r.depth?'<span style="color:var(--mut)">└ </span>':''}${r.group?'<b>'+name+'</b>':name}</span>`};
+const accExpName=r=>'    '.repeat(r.depth)+(r.depth?'└ ':'')+r.a.name+(r.group?' (group total)':r.direct?' (direct)':'');
+
+/* ============ PERMISSIONS BY SECTION (No access / View / Edit / Full control) ============ */
+// A quick way to set the detailed ticks: each row sets the ticks of its section. The ticks below stay the record.
+const PERM_LV=[['none','No access'],['view','View'],['edit','Edit'],['full','Full control']];
+const PERM_MATRIX=[
+ ['Loans & payments','Loans can always be viewed. Edit: issue, take payments, renew, top-up, close. Full: also edit issued loans, undo entries, approve customer UPI payments.',{view:[],edit:['l_new','l_pay','l_renew','l_topup','l_close'],full:['l_new','l_pay','l_renew','l_topup','l_close','l_edit','l_txn','up_appr']}],
+ ['Customers','Customers can always be viewed. Edit: add and edit customers and photos.',{view:[],edit:['customer','photo']}],
+ ['Overdue & auction','Edit: mark loans for auction. Full: also record auction sales.',{none:[],view:['v_overdue'],edit:['v_overdue','au_mark'],full:['v_overdue','au_mark','au_sale']}],
+ ['Stock book','Edit: edit packets and move them. Full: also physical verification.',{none:[],view:['v_stock'],edit:['v_stock','st_move'],full:['v_stock','st_move','st_verify']}],
+ ['Repledge','Edit: new repledges, pay interest, repay, receive more funds. Full: also close and take gold back, change or undo entries.',{none:[],view:['v_repledge'],edit:['v_repledge','rp_new','rp_pay'],full:['v_repledge','rp_new','rp_pay','rp_release','rp_edit']}],
+ ['Accounts › Chart of accounts','',{none:[],view:['va_chart'],edit:['va_chart','ac_chart']}],
+ ['Accounts › Vouchers','Edit includes deleting vouchers.',{none:[],view:['va_vch'],edit:['va_vch','ac_vch']}],
+ ['Accounts › Parties (payable)','',{none:[],view:['va_party'],edit:['va_party','ac_party']}],
+ ['Accounts › Prepaid expenses','',{none:[],view:['va_prepaid'],edit:['va_prepaid','ac_prepaid']}],
+ ['Accounts › Fixed assets','',{none:[],view:['va_fa'],edit:['va_fa','ac_fa']}],
+ ['Accounts › Cash & bank statements','Edit: also bank reconciliation.',{none:[],view:['ledger'],edit:['ledger','recon']}],
+ ['Staff / HR › Employees','',{none:[],edit:['hr_emp']}],
+ ['Staff / HR › Attendance & leave','',{none:[],edit:['hr_att']}],
+ ['Staff / HR › Payroll','Shows salaries.',{none:[],edit:['hr_pay']}],
+ ['Staff / HR › Salary advances','',{none:[],edit:['hr_adv']}],
+ ['Reports','View: every report. Choose single reports in the detailed list below.',{none:[],view:REPORTS.map(r=>'r_'+r[0])}],
+ ['Export & backups','Export to Excel and download backups.',{none:[],full:['x_excel','x_backup']}]];
+function permMatrixHTML(){
+  return`<div class="tw" style="margin:8px 0"><table id="permMx"><thead><tr><th>Section</th>${PERM_LV.map(x=>`<th style="text-align:center">${x[1]}</th>`).join('')}</tr></thead><tbody>${
+  PERM_MATRIX.map(([name,help,L],i)=>`<tr><td style="white-space:normal;min-width:180px"><b>${esc(name)}</b>${help?`<br><small style="color:var(--mut)">${esc(help)}</small>`:''}<small class="pmCustom" data-i="${i}" style="display:none;color:var(--gold-d)"><br>Custom (set in the detailed list)</small></td>${
+    PERM_LV.map(([lv])=>`<td style="text-align:center">${lv in L?`<input type="radio" name="pm${i}" value="${lv}" aria-label="${esc(name)}: ${lv}" style="width:auto;transform:scale(1.25)" onchange="permMxSet(${i},'${lv}')">`:'<span style="color:var(--line)">—</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+function permMxKeys(i){return[...new Set(Object.values(PERM_MATRIX[i][2]).flat())]}
+function permMxSet(i,lv){const on=new Set(PERM_MATRIX[i][2][lv]||[]);for(const k of permMxKeys(i)){const c=document.querySelector(`#euPerms [data-perm="${k}"]`);if(c)c.checked=on.has(k)}permMxSync()}
+function permMxSync(){if(!$('#permMx'))return;const S=new Set([...document.querySelectorAll('#euPerms [data-perm]')].filter(c=>c.checked).map(c=>c.dataset.perm));
+  PERM_MATRIX.forEach(([,,L],i)=>{const keys=permMxKeys(i);let hit='';for(const [lv] of PERM_LV){if(!(lv in L))continue;const want=new Set(L[lv]);if(keys.every(k=>want.has(k)===S.has(k)))hit=lv}
+    document.querySelectorAll(`input[name="pm${i}"]`).forEach(r=>{r.checked=r.value===hit});const cu=document.querySelector(`.pmCustom[data-i="${i}"]`);if(cu)cu.style.display=hit?'none':''})}
+
+/* ============ REPLEDGE: chosen items of a packet ============ */
+// A repledge can take a whole packet or only some of its items. r.items[loanId] lists the item numbers given
+// (missing = the whole packet). The loan stays marked as repledged until the repledge is closed.
+function rpPart(r,l){const all=l.items.map((_,i)=>i),idx=r&&r.items&&Array.isArray(r.items[l.id])?r.items[l.id].filter(i=>i<l.items.length):all,I=idx.map(i=>l.items[i]);
+  return{idx,whole:idx.length===l.items.length,items:I,nw:r2(I.reduce((s,i)=>s+(+i.net||0),0)),gross:r2(I.reduce((s,i)=>s+(+i.gross||0),0)),v:r2(I.reduce((s,i)=>s+(+i.net||0)*db.settings.gold24*(i.karat/24),0))}}
+const itemLabel=(it,i)=>`${i+1}. ${esc(it.desc||'Item')} · ${it.karat}K · ${fmt(+it.net||0)} g`;
+function rpToggleItems(id){const tr=document.querySelector(`#rList tr.rpItems[data-l="${id}"]`);if(tr)tr.hidden=!tr.hidden}
+function rpPacketChk(el){document.querySelectorAll(`.rItem[data-l="${el.value}"]`).forEach(c=>{c.checked=el.checked});rpSum()}
+function rpItemChk(id){const I=[...document.querySelectorAll(`.rItem[data-l="${id}"]`)],n=I.filter(c=>c.checked).length,p=document.querySelector(`.rChk[value="${id}"]`);
+  if(p){p.checked=n>0;p.indeterminate=n>0&&n<I.length}const lab=document.querySelector(`.rItN[data-l="${id}"]`);if(lab)lab.textContent=n===I.length?`all ${I.length} item${I.length===1?'':'s'}`:`${n} of ${I.length} items`;rpSum()}
 /* ============ LOAN ENGINE ============ */
 // Flat loans (older records): l.rate % per month, pro-rata on a 30-day month.
 // Slab loans (l.rates = [month 1, month 2, months 3-6, after 6 months]): the rate for the WHOLE current
@@ -3512,7 +3581,7 @@ function seedChart(){ // saves the default chart the first time money moves; fix
 }
 function cbAccts(){return accts().filter(a=>a.active!==false&&(a.kind==='cash'||a.kind==='bank')).sort((a,b)=>String(a.code).localeCompare(b.code))}
 function cbOptions(sel){return cbAccts().map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${a.kind==='cash'?'Cash':'Bank'} — ${esc(a.name)}</option>`).join('')}
-function accOptions(sel,filter){return accts().filter(a=>a.active!==false&&(!filter||filter(a))).sort((a,b)=>String(a.code).localeCompare(b.code)).map(a=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${esc(a.code)} ${esc(a.name)}</option>`).join('')}
+function accOptions(sel,filter){return accTree(accts().filter(a=>a.active!==false&&(!filter||filter(a)))).map(({a,depth})=>`<option value="${esc(a.id)}" ${a.id===sel?'selected':''}>${'\u00a0\u00a0\u00a0'.repeat(depth)}${depth?'└ ':''}${esc(a.code)} ${esc(a.name)}</option>`).join('')}
 
 const JL=(a,amt)=>amt>=0?{a,dr:r2(amt),cr:0}:{a,dr:0,cr:r2(-amt)}; // signed: + debit, − credit
 function buildEntries(){
@@ -3604,7 +3673,7 @@ function chartHTML(){
   <div class="tools"><button onclick="editAcct()">+ Add account</button><button class="sec" onclick="addBankAcct()">+ Add bank account</button></div>
   ${TYPES.map(([ty,lab])=>{const rows=A.filter(a=>a.type===ty).sort((a,b)=>String(a.code).localeCompare(b.code));
    return`<h3>${lab}</h3><div class="card tw"><table><thead><tr><th>Code</th><th>Account</th><th>Ledger</th><th class="n">Opening</th><th class="n">Balance today</th><th></th></tr></thead><tbody>${
-   rows.map(a=>{const b=bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td>${esc(a.name)}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> <button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
+   accTree(rows).map(({a,depth,kids})=>{const b=kids?[a.id,...accDescendants(a.id,rows)].reduce((s,x)=>s+(bal.get(x)||0),0):bal.get(a.id)||0,nat=DRSIDE(ty)?b:-b;return`<tr${a.active===false?' style="opacity:.5"':''}><td>${esc(a.code)}</td><td><span style="display:inline-block;padding-left:${depth*18}px">${depth?'<span style="color:var(--mut)">└ </span>':''}${kids?'<b>'+esc(a.name)+'</b>':esc(a.name)}</span>${kids?' <small style="color:var(--mut)">(with sub-accounts)</small>':''}${a.sys?' <small style="color:var(--mut)">(system)</small>':''}${a.sys==='ap'?` <a href="javascript:void 0" onclick="state.acTab='parties';refresh()"><small>party-wise ›</small></a>`:a.sys==='prepaid'?` <a href="javascript:void 0" onclick="state.acTab='prepaid';refresh()"><small>details ›</small></a>`:''}</td><td>${a.kind==='cash'?'Cash':a.kind==='bank'?'Bank':''}</td><td class="n">${fmt(a.open)}</td><td class="n">${fmt(Math.abs(nat))} ${nat<0?(DRSIDE(ty)?'Cr':'Dr'):''}</td><td class="nw"><button class="sec sm" onclick="editAcct('${esc(a.id)}')">Edit</button> ${can('ac_chart')?`<button class="sec sm" title="Add a sub-account under ${esc(a.name)}" onclick="editAcct(null,{parent:'${esc(a.id)}',type:'${a.type}'})">+ Sub</button> `:''}<button class="sec sm" onclick="state.rep='ledger';state.ledAcc='${esc(a.id)}';location.hash='reports'">Ledger</button></td></tr>`}).join('')||'<tr><td colspan="6" style="color:var(--mut)">None</td></tr>'}</tbody></table></div>`}).join('')}
   <small style="color:var(--mut)">Opening balances are amounts before you started using this software: enter them on the normal side (debit for assets and expenses, credit for the others). Loan principal and interest receivable come from the loan records, so leave those at zero.</small>`;
 }
 function addBankAcct(){if(!need('ac_chart'))return;
@@ -3615,21 +3684,27 @@ function editAcct(id,preset){if(!need('ac_chart'))return;
   const a=id?(maps.accounts.get(id)||accts().find(x=>x.id===id)):Object.assign({code:'',name:'',type:'expense',kind:'',open:0,active:true},preset||{});
   openModal(`<h2>${id?'Edit':'Add'} account</h2><div class="row">
   <div><label for="acCode">Code</label><input id="acCode" value="${esc(a.code)}"></div><div><label for="acName">Account name *</label><input id="acName" value="${esc(a.name)}"></div>
+  <div style="grid-column:1/-1"><label for="acPar">Sub-account of</label><select id="acPar" onchange="acParChg()"><option value="">— Main account (not a sub-account) —</option>${TYPES.map(([ty,lab])=>{const L=accTree(accts().filter(x=>x.type===ty&&x.id!==id&&!(id&&accDescendants(id).has(x.id))));return L.length?`<optgroup label="${lab}">${L.map(({a:x,depth})=>`<option value="${esc(x.id)}" data-t="${x.type}" ${x.id===a.parent?'selected':''}>${'\u00a0\u00a0\u00a0'.repeat(depth)}${depth?'└ ':''}${esc(x.code)} ${esc(x.name)}</option>`).join('')}</optgroup>`:''}).join('')}</select><small style="color:var(--mut)">A sub-account takes the type of its main account. Its balance is included in the main account's total in the chart and the statements.</small></div>
   <div><label for="acType">Type</label><select id="acType" ${a.sys?'disabled':''}>${TYPES.map(([v,l])=>`<option value="${v}" ${a.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div><label for="acKind">Cash / bank ledger</label><select id="acKind" ${a.sys==='cash'||a.sys==='bank1'?'disabled':''}><option value="">No</option><option value="cash" ${a.kind==='cash'?'selected':''}>Cash ledger</option><option value="bank" ${a.kind==='bank'?'selected':''}>Bank ledger</option></select></div>
   <div><label for="acOpen">Opening balance (₹)</label><input id="acOpen" type="number" step="0.01" value="${esc(a.open||0)}" ${a.sys==='ap'?'disabled title="Total of the parties\' opening balances"':''}>${a.sys==='ap'?'<small>Set each party\'s opening balance in Accounts › Parties.</small>':''}</div>
   <div><label for="acAct">Status</label><select id="acAct" ${a.sys?'disabled':''}><option value="1">Active</option><option value="0" ${a.active===false?'selected':''}>Inactive</option></select></div></div>
-  <div id="acErr" class="err"></div><div class="tools"><button onclick="saveAcct('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
+  <div id="acErr" class="err"></div><div class="tools"><button onclick="saveAcct('${id?esc(id):''}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);acParChg()
 }
+function acParChg(){const s=$('#acPar'),t=$('#acType');if(!s||!t)return;const o=s.selectedOptions[0];if(o&&o.dataset.t){if(!t.disabled)t.value=o.dataset.t;t.dataset.lock='1';t.style.opacity=.6}else{t.dataset.lock='';t.style.opacity=''}}
 async function saveAcct(id){if(!need('ac_chart'))return;
   const e=m=>{$('#acErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database. Try again in a moment.');
   const code=$('#acCode').value.trim(),name=$('#acName').value.trim();if(!name)return e('Enter the account name.');
   seedChart();
   if(code&&db.accounts.some(a=>a.code===code&&a.id!==id))return e('Another account already uses code '+code+'.');
-  const kind=$('#acKind').value,type=$('#acType').value;
+  const kind=$('#acKind').value,parent=$('#acPar')?$('#acPar').value:'',pa=parent?accts().find(x=>x.id===parent):null,a0=id?(maps.accounts.get(id)||accts().find(x=>x.id===id)):null,type=pa?pa.type:(a0&&a0.sys?a0.type:$('#acType').value);
+  if(parent&&!pa)return e('The main account was not found.');
+  if(parent&&id&&(parent===id||accDescendants(id).has(parent)))return e('An account cannot be a sub-account of itself or of one of its own sub-accounts.');
+  if(pa&&a0&&a0.type!==pa.type&&(a0.sys||accDescendants(id).size))return e('This account is '+(TYPES.find(x=>x[0]===a0.type)||[,''])[1].toLowerCase()+'. Choose a main account of the same type.');
+  if(id&&a0&&type!==a0.type&&accDescendants(id).size)return e('This account has sub-accounts. Move them first, or keep the same type.');
   if(kind&&type!=='asset')return e('Cash and bank ledgers must be asset accounts.');
-  const o={code,name,open:r2(parseFloat($('#acOpen').value)||0)};
+  const o={code,name,parent:parent||'',open:r2(parseFloat($('#acOpen').value)||0)};
   {const a0=id&&maps.accounts.get(id);if(id!==AP&&(a0?+a0.open||0:0)!==o.open&&!await lockGuard('0000-01-01','opening balance of '+name))return}
   if(id&&id===AP)delete o.open;
   if(id){const a=maps.accounts.get(id);if(!a)return e('Account not found.');Object.assign(a,o);if(!a.sys){a.type=type;a.kind=kind;a.active=$('#acAct').value==='1'}else if(a.sys!=='cash'&&a.sys!=='bank1'){a.kind=kind}}
@@ -3819,7 +3894,7 @@ function stockBook(){
 function stockTable(){
   const rows=stockRows();
   return`<div class="card tw"><table><thead><tr><th>Packet</th><th>Loan</th><th>Customer</th><th class="n">Gross g</th><th class="n">Net g</th><th>Purity</th><th>Location</th><th>Verification</th><th></th></tr></thead><tbody>${
-  rows.map(l=>{const p=l.packet||{},c=getCust(l.custId)||{};return`<tr><td><b>${esc(p.no||'—')}</b></td><td>${esc(l.no)}</td><td>${esc(c.name)}</td><td class="n">${fmt(l.items.reduce((s,i)=>s+(+i.gross||0),0))}</td><td class="n">${fmt(l.netWt)}</td><td>${purity(l)}</td><td>${esc(p.loc||'—')}</td><td>${verBadge(p.ver)}${p.verOn?`<br><small style="color:var(--mut)">${dmy(p.verOn)}</small>`:''}</td>
+  rows.map(l=>{const p=l.packet||{},c=getCust(l.custId)||{};return`<tr><td><b>${esc(p.no||'—')}</b></td><td>${esc(l.no)}</td><td>${esc(c.name)}</td><td class="n">${fmt(l.items.reduce((s,i)=>s+(+i.gross||0),0))}</td><td class="n">${fmt(l.netWt)}</td><td>${purity(l)}</td><td>${esc(p.loc||'—')}${l.rp&&l.rpItems?`<br><small style="color:var(--gold-d)">${l.rpItems.length} of ${l.items.length} items with ${esc((maps.repledges.get(l.rp)||{}).lender||'the lender')}</small>`:''}</td><td>${verBadge(p.ver)}${p.verOn?`<br><small style="color:var(--mut)">${dmy(p.verOn)}</small>`:''}</td>
    <td><button class="sm" onclick="quickVerify('${esc(l.id)}')">Verified</button> <button class="sec sm" onclick="editPacket('${esc(l.id)}')">Edit</button></td></tr>`}).join('')||'<tr><td colspan="9" style="color:var(--mut)">No packets match.</td></tr>'}</tbody></table></div>`;
 }
 function stockMoves(){
@@ -3831,10 +3906,10 @@ function editPacket(id){if(!need('st_move'))return;
   const l=getLoan(id);if(!l)return;const p=l.packet||{};
   openModal(`<h2>Packet for ${esc(l.no)}</h2><div class="row">
   <div><label for="pkNo">Packet number</label><input id="pkNo" value="${esc(p.no||nextPacketNo())}"></div>
-  <div><label for="pkLoc">Storage location</label><select id="pkLoc" ${l.rp?'disabled':''}>${locOptions(p.loc)}</select></div>
+  <div><label for="pkLoc">Storage location</label><select id="pkLoc" ${l.rp&&!l.rpItems?'disabled':''}>${locOptions(p.loc)}</select></div>
   <div><label for="pkVer">Physical verification</label><select id="pkVer">${['pending','verified','discrepancy'].map(v=>`<option value="${v}" ${(p.ver||'pending')===v?'selected':''}>${verLabel(v)}</option>`).join('')}</select></div>
   <div style="grid-column:1/-1"><label for="pkNote">Note (seal number, remarks)</label><input id="pkNote" value="${esc(p.note||'')}"></div></div>
-  ${l.rp?'<small style="color:var(--mut)">Location is managed by the repledge while the gold is with the lender.</small>':''}
+  ${l.rp?(l.rpItems?`<small style="color:var(--mut)">${l.rpItems.length} of ${l.items.length} items are with the repledge lender; this location is for the rest.</small>`:'<small style="color:var(--mut)">Location is managed by the repledge while the gold is with the lender.</small>'):''}
   <div id="pkErr" class="err"></div><div class="tools"><button onclick="savePacket('${esc(l.id)}')">Save</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
 function savePacket(id){if(!need('st_move'))return;
@@ -3842,7 +3917,7 @@ function savePacket(id){if(!need('st_move'))return;
   if(boot!=='ready'||unconfirmed){$('#pkErr').textContent='Still connecting to the database.';return}
   if(no&&db.loans.some(x=>x.id!==id&&live(x)&&x.packet&&x.packet.no===no)){$('#pkErr').textContent='Packet '+no+' is used by another active loan.';return}
   const p=l.packet||{};
-  if(!l.rp&&loc&&loc!==p.loc)pushMove(l,today(),loc,p.loc?'Location changed':'Location set');
+  if((!l.rp||l.rpItems)&&loc&&loc!==p.loc)pushMove(l,today(),loc,p.loc?'Location changed':'Location set');
   l.packet=Object.assign({},l.packet||{},{no,ver,note:$('#pkNote').value.trim(),verOn:ver!==(p.ver||'pending')||ver==='verified'&&!p.verOn?today():(p.verOn||'')});
   save();closeModal();toast('Packet saved');refresh();
 }
@@ -3872,42 +3947,44 @@ function newRepledge(){if(!need('rp_new'))return;
   <div><label for="rDate">Date</label><input id="rDate" type="date" value="${today()}"></div><div><label for="rAmt">Amount received (₹) *</label><input id="rAmt" type="number" min="0" step="1" oninput="rpSum()"></div>
   <div><label for="rRate">Interest % per month</label><input id="rRate" type="number" min="0" step="0.01" value="1"></div><div><label for="rTen">Tenure (months)</label><input id="rTen" type="number" min="1" value="12"></div>
   <div><label for="rAcc">Received into (cash / bank)</label><select id="rAcc">${cbOptions(SA('bank1'))}</select></div></div>
-  <h3>Packets given to the lender</h3><input id="rQ" placeholder="Search loan, packet or customer" oninput="rpFilter()">
-  <div class="tw" style="max-height:300px;overflow:auto;margin-top:8px"><table><thead><tr><th></th><th>Packet</th><th>Loan</th><th>Customer</th><th class="n">Net g</th><th class="n">Market value</th><th class="n">Loan principal</th></tr></thead><tbody id="rList">${
-   C.map(l=>{const c=getCust(l.custId)||{};return`<tr data-q="${esc((l.no+' '+((l.packet||{}).no||'')+' '+c.name).toLowerCase())}"><td><input type="checkbox" class="rChk" value="${esc(l.id)}" aria-label="Select ${esc(l.no)}" onchange="rpSum()" style="width:auto"></td><td>${esc((l.packet||{}).no||'—')}</td><td>${esc(l.no)}</td><td>${esc(c.name)}</td><td class="n">${fmt(l.netWt)}</td><td class="n">${fmt(mktValue(l))}</td><td class="n">${fmt(l.principal)}</td></tr>`}).join('')||'<tr><td colspan="7" style="color:var(--mut)">No active loans available.</td></tr>'}</tbody></table></div>
+  <h3>Packets given to the lender</h3><p style="color:var(--mut);margin:0 0 6px;font-size:13px">Tick a packet to give all its items, or open <b>Items</b> to give only some of them.</p><input id="rQ" placeholder="Search loan, packet or customer" oninput="rpFilter()">
+  <div class="tw" style="max-height:300px;overflow:auto;margin-top:8px"><table><thead><tr><th></th><th>Packet</th><th>Loan</th><th>Customer</th><th>Items</th><th class="n">Net g</th><th class="n">Market value</th><th class="n">Loan principal</th></tr></thead><tbody id="rList">${
+   C.map(l=>{const c=getCust(l.custId)||{},I=esc(l.id),q=esc((l.no+' '+((l.packet||{}).no||'')+' '+c.name+' '+l.items.map(i=>i.desc).join(' ')).toLowerCase());return`<tr data-q="${q}"><td><input type="checkbox" class="rChk" value="${I}" aria-label="Select ${esc(l.no)}" onchange="rpPacketChk(this)" style="width:auto"></td><td>${esc((l.packet||{}).no||'—')}</td><td>${esc(l.no)}</td><td>${esc(c.name)}</td><td class="nw"><a href="javascript:void 0" onclick="rpToggleItems('${I}')"><span class="rItN" data-l="${I}">all ${l.items.length} item${l.items.length===1?'':'s'}</span> ▾</a></td><td class="n">${fmt(l.netWt)}</td><td class="n">${fmt(mktValue(l))}</td><td class="n">${fmt(l.principal)}</td></tr><tr class="rpItems" data-l="${I}" data-q="${q}" hidden><td></td><td colspan="7" style="white-space:normal;background:var(--th)">${l.items.map((it,i)=>`<label style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:2px 14px 2px 0"><input type="checkbox" class="rItem" data-l="${I}" value="${i}" style="width:auto" onchange="rpItemChk('${I}')"> ${itemLabel(it,i)}</label>`).join('')}</td></tr>`}).join('')||'<tr><td colspan="8" style="color:var(--mut)">No active loans available.</td></tr>'}</tbody></table></div>
   <div class="tot" id="rSum">Select packets to see totals.</div>
   <div id="rErr" class="err"></div><div class="tools"><button onclick="saveRepledge()">Save repledge</button><button class="sec" onclick="closeModal()">Cancel</button></div>`);
 }
-function rpFilter(){const q=$('#rQ').value.toLowerCase();document.querySelectorAll('#rList tr[data-q]').forEach(tr=>tr.hidden=q&&!tr.dataset.q.includes(q))}
+function rpFilter(){const q=$('#rQ').value.toLowerCase();document.querySelectorAll('#rList tr[data-q]:not(.rpItems)').forEach(tr=>tr.hidden=q&&!tr.dataset.q.includes(q));document.querySelectorAll('#rList tr.rpItems').forEach(tr=>{if(q&&!tr.dataset.q.includes(q))tr.hidden=true})}
+function rpSel2(){return[...document.querySelectorAll('.rChk')].map(c=>{const l=getLoan(c.value);if(!l)return null;const idx=[...document.querySelectorAll(`.rItem[data-l="${c.value}"]`)].filter(x=>x.checked).map(x=>+x.value);if(!idx.length)return null;const p=rpPart({items:{[l.id]:idx}},l);return Object.assign({l},p)}).filter(Boolean)}
 function rpSel(){return[...document.querySelectorAll('.rChk:checked')].map(x=>getLoan(x.value)).filter(Boolean)}
-function rpSum(){const S=rpSel(),nw=S.reduce((s,l)=>s+l.netWt,0),v=S.reduce((s,l)=>s+mktValue(l),0),p=S.reduce((s,l)=>s+l.principal,0),a=parseFloat($('#rAmt').value)||0;
-  $('#rSum').innerHTML=`<div><span>Packets</span><b>${S.length}</b></div><div><span>Net gold</span><b>${fmt(nw)} g</b></div><div><span>Market value</span><b>${money(v)}</b></div><div><span>Customer loan principal</span><b>${money(p)}</b></div>${a&&v?`<div><span>Borrowing as % of gold value</span><b>${fmt(a/v*100)}%</b></div>`:''}`}
+function rpSum(){const S=rpSel2(),nw=S.reduce((s,x)=>s+x.nw,0),v=S.reduce((s,x)=>s+x.v,0),p=S.reduce((s,x)=>{const mv=mktValue(x.l);return s+(x.whole||!mv?x.l.principal:x.l.principal*x.v/mv)},0),a=parseFloat($('#rAmt').value)||0,ni=S.reduce((s,x)=>s+x.idx.length,0);
+  $('#rSum').innerHTML=`<div><span>Packets</span><b>${S.length}${S.some(x=>!x.whole)?` (${ni} items)`:''}</b></div><div><span>Net gold</span><b>${fmt(nw)} g</b></div><div><span>Market value</span><b>${money(v)}</b></div><div><span>Customer loan principal</span><b>${money(p)}</b></div>${a&&v?`<div><span>Borrowing as % of gold value</span><b>${fmt(a/v*100)}%</b></div>`:''}`}
 async function saveRepledge(){if(!need('rp_new'))return;
   const e=m=>{$('#rErr').textContent=m};
   if(boot!=='ready'||unconfirmed)return e('Still connecting to the database.');
-  const lender=$('#rLender').value.trim(),amt=r2(parseFloat($('#rAmt').value)||0),S=rpSel(),date=$('#rDate').value||today();
+  const lender=$('#rLender').value.trim(),amt=r2(parseFloat($('#rAmt').value)||0),S=rpSel2(),date=$('#rDate').value||today();
   if(!lender)return e('Enter the lender name.');if(amt<=0)return e('Enter the amount received.');if(!S.length)return e('Select at least one packet.');
   if(!await lockGuard(date,'new repledge'))return;
   seedChart();
   const ten=Math.max(1,parseInt($('#rTen').value)||12);
-  const r={id:uid(),lender,ref:$('#rRef').value.trim(),date,rate:Math.max(0,parseFloat($('#rRate').value)||0),tenure:ten,maturity:addMonths(date,ten),loanIds:S.map(l=>l.id),status:'active',
+  const r={id:uid(),lender,ref:$('#rRef').value.trim(),date,rate:Math.max(0,parseFloat($('#rRate').value)||0),tenure:ten,maturity:addMonths(date,ten),loanIds:S.map(x=>x.l.id),items:Object.fromEntries(S.filter(x=>!x.whole).map(x=>[x.l.id,x.idx])),status:'active',
     txns:[{id:uid(),date,type:'disburse',amount:amt,acc:$('#rAcc').value,note:'Funds received'}]};
   addDoc('repledges',r);
-  S.forEach(l=>{l.rp=r.id;l.rpPrev=(l.packet||{}).loc||'';pushMove(l,date,'With '+lender,'Repledged'+(r.ref?' ('+r.ref+')':''))});
+  S.forEach(({l,idx,whole})=>{l.rp=r.id;if(whole){delete l.rpItems;l.rpPrev=(l.packet||{}).loc||'';pushMove(l,date,'With '+lender,'Repledged'+(r.ref?' ('+r.ref+')':''))}
+    else{l.rpItems=idx;pushMove(l,date,(l.packet||{}).loc||'',`Items ${idx.map(i=>i+1).join(', ')} of ${l.items.length} repledged to ${lender}`+(r.ref?' ('+r.ref+')':''))}});
   save();closeModal();toast('Repledge saved');refresh();
 }
 function viewRepledge(id,asOf){
   const r=maps.repledges.get(id);if(!r)return;const d0=asOf||today(),c=rpCalc(r,d0),L=(r.loanIds||[]).map(getLoan).filter(Boolean),I=esc(r.id);
-  const v=L.reduce((s,l)=>s+mktValue(l),0);
+  const P=L.map(l=>rpPart(r,l)),v=P.reduce((s,p)=>s+p.v,0);
   openModal(`<div style="display:flex;justify-content:space-between;gap:8px"><h2 style="margin:0">${esc(r.lender)} ${r.status==='active'?'<span class="b active">Active</span>':'<span class="b closed">Closed</span>'}</h2><button class="sec sm" onclick="closeModal()">Close ✕</button></div>
   <div class="kv" style="margin:10px 0"><div><span>Reference</span>${esc(r.ref||'—')}</div><div><span>Date</span>${dmy(r.date)}</div><div><span>Maturity</span>${dmy(r.maturity)}</div><div><span>Rate</span>${r.rate}% per month</div>
-  <div><span>Packets</span>${L.length} (${fmt(L.reduce((s,l)=>s+l.netWt,0))} g)</div><div><span>Gold market value</span>${money(v)}</div></div>
+  <div><span>Packets</span>${L.length} (${fmt(P.reduce((s,p)=>s+p.nw,0))} g)</div><div><span>Gold market value</span>${money(v)}</div></div>
   ${r.status==='active'?`<h3>As on <input type="date" id="rpAsOf" value="${d0}" style="width:auto;display:inline-block" onchange="viewRepledge('${I}',this.value)"></h3>
   <div class="tot"><div><span>Principal outstanding</span><b>${money(c.prin)}</b></div><div><span>Interest accrued to date</span><b>${money(c.accrued)}</b></div><div><span>Interest paid</span><b>${money(c.paid)}</b></div><div><span><b>Interest payable</b></span><b>${money(c.payable)}</b></div></div>
   <div class="row" style="margin-top:10px"><div><label for="rpAcc">Cash / bank ledger</label><select id="rpAcc">${cbOptions(SA('bank1'))}</select></div><div><label for="rpAmt">Amount (₹)</label><input id="rpAmt" type="number" min="0" step="0.01"></div></div>
   <div id="rpErr" class="err"></div>
   <div class="tools"><button onclick="rpTxn('${I}','interest')">Pay interest</button><button class="sec" onclick="rpTxn('${I}','repay')">Repay principal</button><button class="sec" onclick="rpTxn('${I}','disburse')">Receive more funds</button><button class="grn" onclick="rpClose('${I}')">Close &amp; take gold back</button></div>`:''}
-  <h3>Packets</h3><div class="tw"><table><thead><tr><th>Packet</th><th>Loan</th><th>Customer</th><th class="n">Net g</th><th class="n">Market value</th><th class="n">Loan principal</th></tr></thead><tbody>${L.map(l=>`<tr><td>${esc((l.packet||{}).no||'')}</td><td>${esc(l.no)}</td><td>${esc((getCust(l.custId)||{}).name)}</td><td class="n">${fmt(l.netWt)}</td><td class="n">${fmt(mktValue(l))}</td><td class="n">${fmt(l.principal)}</td></tr>`).join('')}</tbody></table></div>
+  <h3>Packets</h3><div class="tw"><table><thead><tr><th>Packet</th><th>Loan</th><th>Customer</th><th>Items given</th><th class="n">Net g</th><th class="n">Market value</th><th class="n">Loan principal</th></tr></thead><tbody>${L.map((l,k)=>{const p=P[k];return`<tr><td>${esc((l.packet||{}).no||'')}</td><td>${esc(l.no)}</td><td>${esc((getCust(l.custId)||{}).name)}</td><td style="white-space:normal;min-width:180px">${p.whole?`All ${l.items.length}`:`<b>${p.idx.length} of ${l.items.length}</b>`}<br><small style="color:var(--mut)">${p.idx.map(i=>itemLabel(l.items[i],i)).join('<br>')}</small></td><td class="n">${fmt(p.nw)}</td><td class="n">${fmt(p.v)}</td><td class="n">${fmt(l.principal)}</td></tr>`}).join('')}</tbody></table></div>
   <h3>Transactions</h3><div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Amount</th><th>Cash / bank</th><th>Note</th><th></th></tr></thead><tbody>${(r.txns||[]).map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(t.type)}</td><td class="n">${fmt(t.amount)}</td><td>${esc(accName(t.acc))}</td><td>${esc(t.note||'')}</td><td><button class="sec sm" onclick="editRpTxn('${I}','${esc(t.id)}')">Edit</button></td></tr>`).join('')}</tbody></table></div>`);
 }
 function rpLast(r){return(r.txns||[]).reduce((m,t)=>t.date>m?t.date:m,r.date)}
@@ -3930,7 +4007,8 @@ async function rpClose(id){if(!need('rp_release'))return;
   if(c.payable>0)r.txns.push({id:uid(),date,type:'interest',amount:c.payable,acc,note:'Interest paid on closing'});
   if(c.prin>0)r.txns.push({id:uid(),date,type:'repay',amount:c.prin,acc,note:'Principal repaid on closing'});
   r.status='closed';r.closedDate=date;
-  (r.loanIds||[]).map(getLoan).filter(Boolean).forEach(l=>{if(l.rp===r.id){const back=l.rpPrev||locList()[0]||'Main Safe';l.rp='';delete l.rpPrev;pushMove(l,date,back,'Returned from '+r.lender)}});
+  (r.loanIds||[]).map(getLoan).filter(Boolean).forEach(l=>{if(l.rp!==r.id)return;if(l.rpItems){const it=l.rpItems;l.rp='';delete l.rpItems;pushMove(l,date,(l.packet||{}).loc||'',`Items ${it.map(i=>i+1).join(', ')} returned from ${r.lender}`);return}
+    const back=l.rpPrev||locList()[0]||'Main Safe';l.rp='';delete l.rpPrev;pushMove(l,date,back,'Returned from '+r.lender)});
   save();toast('Repledge closed');viewRepledge(id,date);
 }
 
@@ -4123,7 +4201,7 @@ REP_ltv=()=>{
 };
 REP_funding=()=>{
   const D=state.asof,R=db.repledges.filter(r=>r.date<=D);
-  const rows=R.map(r=>{const c=rpCalc(r,D),L=(r.loanIds||[]).map(getLoan).filter(Boolean),v=L.reduce((s,l)=>s+mktValue(l),0),lp=L.reduce((s,l)=>s+replay(l,D).principal,0);return{r,c,L,v,lp,nw:L.reduce((s,l)=>s+l.netWt,0),act:r.status==='active'||(r.closedDate&&r.closedDate>D)}});
+  const rows=R.map(r=>{const c=rpCalc(r,D),L=(r.loanIds||[]).map(getLoan).filter(Boolean),v=L.reduce((s,l)=>s+rpPart(r,l).v,0),lp=L.reduce((s,l)=>s+replay(l,D).principal,0);return{r,c,L,v,lp,nw:L.reduce((s,l)=>s+rpPart(r,l).nw,0),act:r.status==='active'||(r.closedDate&&r.closedDate>D)}});
   const A=rows.filter(x=>x.act&&x.c.prin>0),bor=A.reduce((s,x)=>s+x.c.prin,0);
   let book=0,yW=0;for(const l of db.loans){if(l.date>D)continue;const x=replay(l,D);if(x.issued&&live(x)){book+=x.principal;yW+=x.principal*(l.rates?l.rates[0]:l.rate)}}
   const cost=bor?A.reduce((s,x)=>s+x.c.prin*(+x.r.rate||0),0)/bor:0,yld=book?yW/book:0;
@@ -4139,35 +4217,39 @@ REP_funding=()=>{
 /* ---- financial ---- */
 const sideAmt=b=>b>=0?fmt(b)+' Dr':fmt(-b)+' Cr';
 REP_tb=()=>{
-  const B=balances(state.asof),A=accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code));let td=0,tc=0;const rows=[];
-  A.forEach(a=>{const b=r2(B.get(a.id)||0);if(Math.abs(b)<0.005)return;if(b>0)td+=b;else tc-=b;rows.push([a.code,a.name,a.type,b>0?b:'',b<0?-b:''])});
-  for(const [id,b] of B)if(!A.find(a=>a.id===id)&&Math.abs(b)>0.005){if(b>0)td+=b;else tc-=b;rows.push(['','(deleted account)','',b>0?b:'',b<0?-b:''])}
-  setExp('trial-balance-'+state.asof,[['Code','Account','Type','Debit','Credit'],...rows,['','Total','',r2(td),r2(tc)]]);
+  const B=balances(state.asof),A=accts();let td=0,tc=0;
+  A.forEach(a=>{const b=r2(B.get(a.id)||0);if(Math.abs(b)<0.005)return;if(b>0)td+=b;else tc-=b});
+  const G=accGroupRows(A,a=>r2(B.get(a.id)||0));
+  const rows=G.map(r=>[r.a.code,accExpName(r),r.a.type,r.amt>0?r.amt:'',r.amt<0?-r.amt:'']),html=G.map(r=>[esc(r.a.code),accIndent(r),r.amt>0?fmt(r.amt):'',r.amt<0?fmt(-r.amt):'']);
+  for(const [id,b] of B)if(!A.find(a=>a.id===id)&&Math.abs(b)>0.005){if(b>0)td+=b;else tc-=b;rows.push(['','(deleted account)','',b>0?b:'',b<0?-b:'']);html.push(['','(deleted account)',b>0?fmt(b):'',b<0?fmt(-b):''])}
+  td=r2(td);tc=r2(tc);
+  setExp('trial-balance-'+state.asof,[['Code','Account','Type','Debit','Credit'],...rows,['','Total','',td,tc]]);
   const diff=r2(td-tc);
   return(Math.abs(diff)>0.01?`<div class="warn">Debits and credits differ by ${money(diff)}. This comes from opening balances that do not balance: check them in Accounts → Chart of accounts.</div>`:'')
-  +tbl([['Code'],['Account'],['Debit',1],['Credit',1]],rows.map(r=>[esc(r[0]),esc(r[1]),r[3]===''?'':fmt(r[3]),r[4]===''?'':fmt(r[4])]),['','Total',fmt(td),fmt(tc)]);
+  +tbl([['Code'],['Account'],['Debit',1],['Credit',1]],html,['','Total',fmt(td),fmt(tc)])
+  +(G.some(r=>r.group)?`<small style="color:var(--mut)">A main account in bold shows the total of its sub-accounts. The total at the bottom counts each account once.</small>`:'');
 };
 REP_pl=()=>{
   const M=moveIn(state.from,state.to),A=accts();
-  const inc=A.filter(a=>a.type==='income').map(a=>[a,r2(-(M.get(a.id)||0))]).filter(x=>x[1]),exp=A.filter(a=>a.type==='expense').map(a=>[a,r2(M.get(a.id)||0)]).filter(x=>x[1]);
-  const ti=r2(inc.reduce((s,x)=>s+x[1],0)),te=r2(exp.reduce((s,x)=>s+x[1],0)),np=r2(ti-te);
+  const IA=A.filter(a=>a.type==='income'),EA=A.filter(a=>a.type==='expense'),inc=accGroupRows(IA,a=>r2(-(M.get(a.id)||0))),exp=accGroupRows(EA,a=>r2(M.get(a.id)||0));
+  const ti=r2(IA.reduce((s,a)=>s-(M.get(a.id)||0),0)),te=r2(EA.reduce((s,a)=>s+(M.get(a.id)||0),0)),np=r2(ti-te);
   const x=incomeFor(state.from,state.to),cashNp=r2(np-(x.earnI+x.earnP)+x.coll);
-  setExp('profit-loss-'+state.from+'-'+state.to,[['Section','Account','Amount'],...inc.map(i=>['Income',i[0].name,i[1]]),['Income','Total income',ti],...exp.map(e=>['Expense',e[0].name,e[1]]),['Expense','Total expenses',te],['','Net profit (accrual)',np],['','Net profit with loan interest on cash basis',cashNp]]);
+  setExp('profit-loss-'+state.from+'-'+state.to,[['Section','Account','Amount'],...inc.map(i=>['Income',accExpName(i),i.amt]),['Income','Total income',ti],...exp.map(e=>['Expense',accExpName(e),e.amt]),['Expense','Total expenses',te],['','Net profit (accrual)',np],['','Net profit with loan interest on cash basis',cashNp]]);
   return stats([['Total income',money(ti)],['Total expenses',money(te)],['Net profit (accrual)',money(np),np<0?'var(--red)':'var(--grn)'],['Net profit, interest on cash basis',money(cashNp)]])
-  +`<h3>Income</h3>`+tbl([['Account'],['Amount',1]],inc.map(i=>[esc(i[0].name),fmt(i[1])]),['Total income',fmt(ti)])
-  +`<h3>Expenses</h3>`+tbl([['Account'],['Amount',1]],exp.map(e=>[esc(e[0].name),fmt(e[1])]),['Total expenses',fmt(te)])
+  +`<h3>Income</h3>`+tbl([['Account'],['Amount',1]],inc.map(i=>[accIndent(i),fmt(i.amt)]),['Total income',fmt(ti)])
+  +`<h3>Expenses</h3>`+tbl([['Account'],['Amount',1]],exp.map(e=>[accIndent(e),fmt(e.amt)]),['Total expenses',fmt(te)])
   +`<small style="color:var(--mut)">Loan interest is on accrual basis: interest earned in the period whether collected or not (${money(x.earnI+x.earnP)}). Collected in cash during the period: ${money(x.coll)}.</small>`;
 };
 REP_bs=()=>{
   const B=balances(state.asof),A=accts().slice().sort((a,b)=>String(a.code).localeCompare(b.code));
-  const sec=ty=>A.filter(a=>a.type===ty).map(a=>[a,r2((DRSIDE(ty)?1:-1)*(B.get(a.id)||0))]).filter(x=>Math.abs(x[1])>0.005);
-  const as=sec('asset'),li=sec('liability'),eq=sec('equity');
+  const own=ty=>a=>r2((DRSIDE(ty)?1:-1)*(B.get(a.id)||0)),sum=ty=>r2(A.filter(a=>a.type===ty).reduce((s,a)=>s+own(ty)(a),0));
+  const sec=ty=>accGroupRows(A.filter(a=>a.type===ty),own(ty)),as=sec('asset'),li=sec('liability'),eq=sec('equity'),SA_=sum('asset'),SL_=sum('liability'),SE_=sum('equity');
   const inc=A.filter(a=>a.type==='income').reduce((s,a)=>s-(B.get(a.id)||0),0),exp=A.filter(a=>a.type==='expense').reduce((s,a)=>s+(B.get(a.id)||0),0),pl=r2(inc-exp);
-  const ta=r2(as.reduce((s,x)=>s+x[1],0)),tl=r2(li.reduce((s,x)=>s+x[1],0)),te=r2(eq.reduce((s,x)=>s+x[1],0)+pl),diff=r2(ta-tl-te);
-  setExp('balance-sheet-'+state.asof,[['Side','Account','Amount'],...li.map(x=>['Liabilities',x[0].name,x[1]]),...eq.map(x=>['Capital',x[0].name,x[1]]),['Capital','Profit & loss to date',pl],...(diff?[['Capital','Difference in opening balances',diff]]:[]),['','Total liabilities & capital',r2(tl+te+diff)],...as.map(x=>['Assets',x[0].name,x[1]]),['','Total assets',ta]]);
+  const ta=SA_,tl=SL_,te=r2(SE_+pl),diff=r2(ta-tl-te);
+  setExp('balance-sheet-'+state.asof,[['Side','Account','Amount'],...li.map(x=>['Liabilities',accExpName(x),x.amt]),...eq.map(x=>['Capital',accExpName(x),x.amt]),['Capital','Profit & loss to date',pl],...(diff?[['Capital','Difference in opening balances',diff]]:[]),['','Total liabilities & capital',r2(tl+te+diff)],...as.map(x=>['Assets',accExpName(x),x.amt]),['','Total assets',ta]]);
   return(Math.abs(diff)>0.01?`<div class="warn">Opening balances do not balance by ${money(diff)}. It is shown below as a difference; correct the opening balances in Accounts.</div>`:'')
-  +`<div class="row" style="align-items:start"><div><h3>Liabilities &amp; capital</h3>`+tbl([['Account'],['Amount',1]],[...li.map(x=>[esc(x[0].name),fmt(x[1])]),...eq.map(x=>[esc(x[0].name),fmt(x[1])]),['Profit &amp; loss to date',fmt(pl)],...(Math.abs(diff)>0.01?[['Difference in opening balances',fmt(diff)]]:[])],['Total',fmt(tl+te+diff)])
-  +`</div><div><h3>Assets</h3>`+tbl([['Account'],['Amount',1]],as.map(x=>[esc(x[0].name),fmt(x[1])]),['Total',fmt(ta)])+`</div></div>`;
+  +`<div class="row" style="align-items:start"><div><h3>Liabilities &amp; capital</h3>`+tbl([['Account'],['Amount',1]],[...li.map(x=>[accIndent(x),fmt(x.amt)]),...eq.map(x=>[accIndent(x),fmt(x.amt)]),['Profit &amp; loss to date',fmt(pl)],...(Math.abs(diff)>0.01?[['Difference in opening balances',fmt(diff)]]:[])],['Total',fmt(tl+te+diff)])
+  +`</div><div><h3>Assets</h3>`+tbl([['Account'],['Amount',1]],as.map(x=>[accIndent(x),fmt(x.amt)]),['Total',fmt(ta)])+`</div></div>`;
 };
 function ledgerFor(acc){
   const F=state.from,T=state.to,a=accts().find(x=>x.id===acc),name=a?a.name:'(account)';
