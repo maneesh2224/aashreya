@@ -29,4 +29,4 @@ npm test
 | t24.js | sub-accounts, permission table, repledge of chosen items |
 | t25.js | dashboard, accounts closed for entries, Aadhaar QR on the customer |
 | t26.js | change history, day-end cash tally, watch list, auction notices, backup test, phone camera, update check |
-| t27.js | photo Remove buttons, hiding sub-accounts in the chart of accounts |
+| t27.js | photo Remove buttons, hiding sub-accounts, fixed assets listed in the chart of accounts |
