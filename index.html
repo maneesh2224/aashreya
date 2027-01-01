@@ -141,6 +141,7 @@ td.n,th.n{text-align:right}tr.click{cursor:pointer}tr.click:hover{background:var
 @media print{body>*:not(#printArea){display:none!important}#printArea{display:block!important}body{background:#fff!important;padding:0!important}.printdoc{padding:0!important;border-radius:0!important;overflow:visible!important}@page{size:A4;margin:12mm}}
 </style>
 
+<style>.ssWrap{position:relative;vertical-align:middle;min-width:72px}.ssWrap>select.ssNative{opacity:0;pointer-events:none}.ssBtn{position:absolute;inset:0;width:100%;display:flex;align-items:center;gap:6px;text-align:left;padding:0 10px;border:1px solid var(--field-b);border-radius:7px;background:var(--field);color:var(--ink);font:inherit;font-weight:400;cursor:pointer;margin:0;min-height:0;box-shadow:none}.ssBtn:hover{border-color:var(--gold)}.ssBtn:focus-visible{outline:2px solid var(--gold);outline-offset:1px}.ssBtn.ssDis{opacity:.55;cursor:not-allowed}.ssTxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ssArr{color:var(--mut);font-size:12px}.ssPop{position:fixed;z-index:100000;background:var(--card,#fff);color:var(--ink);border:1px solid var(--field-b);border-radius:9px;box-shadow:0 10px 30px rgba(10,20,50,.22);display:flex;flex-direction:column;overflow:hidden;outline:none}.ssSearch{padding:7px;border-bottom:1px solid var(--field-b)}.ssSearch input{padding:7px 9px}.ssList{overflow:auto;padding:4px 0;position:relative}.ssOpt{padding:8px 12px;cursor:pointer;white-space:normal;line-height:1.3}.ssOpt.ssAct{background:rgba(184,151,58,.16)}.ssOpt.ssSel{font-weight:600;color:#8a6d1a}.ssOpt.ssOff{color:var(--mut);cursor:default;opacity:.6}.ssOpt mark{background:rgba(184,151,58,.35);color:inherit;padding:0;border-radius:2px}.ssGrp{padding:8px 12px 4px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}.ssNone{padding:10px 12px;color:var(--mut)}@media print{.ssBtn{border:0}}.entLink{color:inherit;text-decoration:underline dotted #b8973a;text-underline-offset:3px;cursor:pointer}.entLink:hover{color:#8a6d1a;text-decoration-style:solid}@media print{.entLink{text-decoration:none}}</style>
 </head>
 <body>
 <header><div class="hbrand"><img id="hLogo" class="hlogo" alt="" hidden onerror="this.hidden=true"><div><h1 id="hName">Gold Loan Manager</h1><small>Pledge &amp; loan management</small></div></div><div style="text-align:right;min-width:0"><small id="hDate"></small><br><small id="hSave"></small><br><small id="hUser"></small></div></header>
@@ -656,12 +657,15 @@ function mergeIn(t,base,prefer){
     if(k==='lastBackup'){if(String(ts[k])>String(ms[k]||'')){ms[k]=ts[k];r.changed++}else r.kept++;continue}
     if(hm===undefined||(base&&hm===hb)){ms[k]=clone(ts[k]);r.changed++}else r.kept++;
   }
+  const rDel=new Set(((t&&t.audit)||[]).filter(e=>e&&e.act==='del').map(e=>e.col+'/'+e.rid));
   for(const c of COLS){
+    if(t&&!Array.isArray(t[c])){if(maps[c].size)r.kept++;continue}   // the other copy does not know this section: keep ours and write it back
     const tm=new Map();((t&&t[c])||[]).forEach(o=>{if(o&&o.id)tm.set(o.id,o)});let touched=false;
     for(const id of new Set([...maps[c].keys(),...tm.keys()])){
       const m=maps[c].get(id),o=tm.get(id),hm=js(m),ht=js(o);if(hm===ht)continue;const hb=B(c+'/'+id);
       if(base&&ht===hb){r.kept++;continue}                                  // changed here only
-      if(base&&hm===hb){putRec(c,id,o);touched=true;r.changed++;continue}   // changed there only (or deleted there)
+      if(base&&hm===hb){if(!o&&c!=='audit'&&!rDel.has(c+'/'+id)){r.kept++;(r.keptDel=r.keptDel||[]).push({c,id,label:(typeof audLabel==='function'&&audLabel(c,m))||recLabel(c,m)});continue}   // missing there, but not deleted there: an old copy left it out
+        putRec(c,id,o);touched=true;r.changed++;continue}   // changed there only (or deleted there)
       if(!o){r.kept++;continue}
       if(!m){putRec(c,id,o);touched=true;r.changed++;continue}
       const w=combineRec(c,m,o,hb===undefined?null:JSON.parse(hb),prefer),nj=js(w.obj);
@@ -738,7 +742,7 @@ async function writeData(){
     await dailyBackup(cur);
     const now=new Date().toISOString(),who=curUser?curUser.username:'',rev=newRev(),revs=[...fileRevs,rev].slice(-200),rec=new Map();
     Object.keys(db.settings).forEach(k=>rec.set('settings/'+k,js(db.settings[k])));
-    let text=JSON.stringify({app:'Gold Loan Manager',format:3,savedAt:now,rev,revs,by:who}).slice(0,-1)+',"settings":'+JSON.stringify(db.settings);
+    let text=JSON.stringify({app:'Gold Loan Manager',format:3,savedAt:now,rev,revs,by:who,build:APP_BUILD,dev:devLabel()}).slice(0,-1)+',"settings":'+JSON.stringify(db.settings);
     for(const c of COLS){
       const out=[];
       for(const o of db[c]){
@@ -748,6 +752,7 @@ async function writeData(){
       }
       text+=',"'+c+'":['+out.join(',')+']';
     }
+    for(const [k,v] of Object.entries(fileExtra||{}))if(!COLS.includes(k))text+=','+JSON.stringify(k)+':'+JSON.stringify(v);   // sections from a newer copy
     text+='}';
     const w=await dataH.createWritable();await w.write(text);await w.close();
     fileStamp=dataH.putStamp||(await dataH.getFile()).lastModified;fileRevs=revs;remember({rev,rec});myRevs.push(rev);if(myRevs.length>10)myRevs.shift();
@@ -1198,7 +1203,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='01-01-2027 22:00';
+const APP_BUILD='01-01-2027 23:30';
 let newBuild='';
 let selfUp=false;
 async function checkUpdate(){
@@ -1649,7 +1654,7 @@ function cbStatementHTML(){
   const L=cbAccts();if(!L.length)return'<p>No cash or bank ledgers yet.</p>';
   const acc=L.some(a=>a.id===state.stAcc)?state.stAcc:L[0].id,T=state.stTo||today(),F=state.stFrom||T.slice(0,8)+'01';
   const open=r2(balances(dayBefore(F)).get(acc)||0),E=entriesFor(acc,F,T);let b=open,ti=0,to=0;
-  const rows=E.map(x=>{b=r2(b+x.dr-x.cr);ti+=x.dr;to+=x.cr;return`<tr><td>${dmy(x.date)}</td><td>${esc(x.ref)}</td><td style="white-space:normal;min-width:180px">${esc(x.narr)}</td><td class="n">${x.dr?fmt(x.dr):''}</td><td class="n">${x.cr?fmt(x.cr):''}</td><td class="n">${fmt(b)}</td></tr>`}).join('');
+  const rows=E.map(x=>{b=r2(b+x.dr-x.cr);ti+=x.dr;to+=x.cr;return`<tr><td>${dmy(x.date)}</td><td>${entLink(x.k,x.ref)}</td><td style="white-space:normal;min-width:180px">${entLink(x.k,x.narr)}</td><td class="n">${x.dr?fmt(x.dr):''}</td><td class="n">${x.cr?fmt(x.cr):''}</td><td class="n">${fmt(b)}</td></tr>`}).join('');
   state.stRows={acc,F,T,open,E,close:b,ti:r2(ti),to:r2(to)};
   return`<div class="row"><div><label for="stAcc">Ledger</label><select id="stAcc" onchange="state.stAcc=this.value;refresh()">${L.map(a=>`<option value="${esc(a.id)}" ${a.id===acc?'selected':''}>${a.kind==='cash'?'Cash':'Bank'} — ${esc(a.name)}</option>`).join('')}</select></div>
   <div><label for="stFrom">From</label><input type="date" id="stFrom" value="${F}" onchange="state.stFrom=this.value;refresh()"></div><div><label for="stTo">To</label><input type="date" id="stTo" value="${T}" onchange="state.stTo=this.value;refresh()"></div>
@@ -2845,7 +2850,7 @@ function dash(){
     :tab==='soon'?`<p class="dnote">Maturing within 7 days (${soon.length})</p>${loanTable(soon)}`:`<p class="dnote">Customer birthdays ${(state.bdDays??7)?'within '+(state.bdDays??7)+' days':'today'} (${bd.length})</p>${birthdayTable(bd)}`;
   return`<div class="dhead"><div><h2>${hi}${nm?', '+esc(nm):''}</h2><div class="dsub">${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${esc(db.settings.company||'')}</div></div>
    <div class="qa">${navOK('newloan')&&can('l_new')?`<button onclick="location.hash='newloan'">${dIco('plus')} New loan</button>`:''}<button class="sec" onclick="location.hash='loans'">${dIco('pay')} Receive payment</button>${can('customer')?`<button class="sec" onclick="editCust()">${dIco('user')} Add customer</button>`:''}${navOK('reports')?`<button class="sec" onclick="location.hash='reports'">${dIco('chart')} Reports</button>`:''}</div></div>
-  ${upiPayCard()}${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the Birthdays tab below.</div>`:''}${goldRateCard()}${backupReminder()}${tallyReminder()}${restoreReminder()}
+  ${upiPayCard()}${bdToday.length?`<div class="warn"><b>🎂 Birthday today:</b> ${bdToday.map(x=>esc(x.c.name)).join(', ')}. Send your wishes from the Birthdays tab below.</div>`:''}${goldRateCard()}${backupReminder()}${oldCopyNote()}${tallyReminder()}${restoreReminder()}
   ${db.settings.gold24>0?'':`<div class="warn"><b>Set today's gold rate first.</b> Open <a href="#setup">Settings</a> and enter the 24K gold rate per gram so loan values can be calculated.</div>`}
   <div class="kpis">
    ${dashKpi('Principal outstanding',money(out),`${act.length} active loan${act.length===1?'':'s'}${act.length?' · average '+shortAmt(out/act.length):''}`,'loan','#1c3a70','#1c3a7014',"location.hash='loans'")}
@@ -3759,7 +3764,7 @@ function editAcct(id,preset){if(!need('ac_chart'))return;
   openModal(`<h2>${id?'Edit':'Add'} account</h2><div class="row">
   <div><label for="acCode">Code</label><input id="acCode" value="${esc(a.code)}" oninput="acCodeType()"></div><div><label for="acName">Account name *</label><input id="acName" value="${esc(a.name)}"></div>
   <div style="grid-column:1/-1"><label for="acPar">Sub-account of</label><select id="acPar" onchange="acParChg()"><option value="">— Main account (not a sub-account) —</option>${TYPES.map(([ty,lab])=>{const L=accTree(accts().filter(x=>x.type===ty&&x.id!==id&&!(id&&accDescendants(id).has(x.id))));return L.length?`<optgroup label="${lab}">${L.map(({a:x,depth})=>`<option value="${esc(x.id)}" data-t="${x.type}" ${x.id===a.parent?'selected':''}>${'\u00a0\u00a0\u00a0'.repeat(depth)}${depth?'└ ':''}${esc(x.code)} ${esc(x.name)}</option>`).join('')}</optgroup>`:''}).join('')}</select><small style="color:var(--mut)">A sub-account takes the type of its main account. Its balance is included in the main account's total in the chart and the statements.</small></div>
-  <div><label for="acType">Type</label><select id="acType" ${a.sys?'disabled':''} onchange="if(event.isTrusted)this.dataset.manual=1">${TYPES.map(([v,l])=>`<option value="${v}" ${a.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
+  <div><label for="acType">Type</label><select id="acType" ${a.sys?'disabled':''} onchange="if(!this.__auto)this.dataset.manual=1">${TYPES.map(([v,l])=>`<option value="${v}" ${a.type===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div><label for="acKind">Cash / bank ledger</label><select id="acKind" ${a.sys==='cash'||a.sys==='bank1'?'disabled':''}><option value="">No</option><option value="cash" ${a.kind==='cash'?'selected':''}>Cash ledger</option><option value="bank" ${a.kind==='bank'?'selected':''}>Bank ledger</option></select></div>
   <div><label for="acOpen">Opening balance (₹)</label><input id="acOpen" type="number" step="0.01" value="${esc(a.open||0)}" ${a.sys==='ap'?'disabled title="Total of the parties\' opening balances"':''}>${a.sys==='ap'?'<small>Set each party\'s opening balance in Accounts › Parties.</small>':''}</div>
   <div><label for="acPost">Entries</label><select id="acPost"><option value="1">Open: can be used in entries</option><option value="0" ${a.noPost?'selected':''}>Closed: not used in new entries</option></select><small style="color:var(--mut)">Close a main account to post only to its sub-accounts, or close an account you no longer use. Existing entries stay.</small></div>
@@ -4331,24 +4336,24 @@ REP_bs=()=>{
 };
 function ledgerFor(acc){
   const F=state.from,T=state.to,a=accts().find(x=>x.id===acc),name=a?a.name:'(account)';
-  const open=r2(balances(addDays(F,-1)).get(acc)||0),rows=[];let bal=open,dr=0,cr=0;
+  const open=r2(balances(addDays(F,-1)).get(acc)||0),rows=[],keys=[];let bal=open,dr=0,cr=0;
   for(const e of periodEntries(F,T)){
     const mine=e.lines.filter(x=>x.a===acc);if(!mine.length)continue;
     const others=[...new Set(e.lines.filter(x=>x.a!==acc).map(x=>accName(x.a)))].slice(0,2).join(', ');
-    for(const x of mine){bal=r2(bal+x.dr-x.cr);dr+=x.dr;cr+=x.cr;rows.push([e.date,e.ref,e.narr,others,x.dr,x.cr,bal])}
+    for(const x of mine){bal=r2(bal+x.dr-x.cr);dr+=x.dr;cr+=x.cr;rows.push([e.date,e.ref,e.narr,others,x.dr,x.cr,bal]);keys.push(e.k||'')}
   }
   setExp('ledger-'+name.replace(/\W+/g,'-')+'-'+F+'-'+T,[['Date','Ref','Particulars','Against','Debit','Credit','Balance'],['','','Opening balance','','','',open],...rows,['','','Closing balance','',r2(dr),r2(cr),bal]]);
   return stats([['Opening',sideAmt(open)],['Debits',money(dr)],['Credits',money(cr)],['Closing',sideAmt(bal)]])
-  +tbl([['Date'],['Ref'],['Particulars'],['Debit',1],['Credit',1],['Balance',1]],[[dmy(F),'','<i>Opening balance</i>','','',sideAmt(open)],...rows.map(r=>[dmy(r[0]),esc(r[1]),esc(r[2])+(r[3]?'<br><small style="color:var(--mut)">'+esc(r[3])+'</small>':''),r[4]?fmt(r[4]):'',r[5]?fmt(r[5]):'',sideAmt(r[6])])],['','','Closing',fmt(dr),fmt(cr),sideAmt(bal)]);
+  +tbl([['Date'],['Ref'],['Particulars'],['Debit',1],['Credit',1],['Balance',1]],[[dmy(F),'','<i>Opening balance</i>','','',sideAmt(open)],...rows.map((r,i)=>[dmy(r[0]),entLink(keys[i],r[1]),entLink(keys[i],r[2])+(r[3]?'<br><small style="color:var(--mut)">'+esc(r[3])+'</small>':''),r[4]?fmt(r[4]):'',r[5]?fmt(r[5]):'',sideAmt(r[6])])],['','','Closing',fmt(dr),fmt(cr),sideAmt(bal)]);
 }
 REP_ledger=()=>ledgerFor(state.ledAcc||SA('cash'));
 REP_cashbook=()=>ledgerFor(state.cbAcc||SA('cash'));
 REP_daybook=()=>{
-  const E=periodEntries(state.from,state.to).sort((a,b)=>a.date.localeCompare(b.date)),rows=[];
-  E.forEach(e=>e.lines.forEach((x,i)=>rows.push([i?'':e.date,i?'':e.ref,accName(x.a),x.dr,x.cr,i?'':e.narr])));
+  const E=periodEntries(state.from,state.to).sort((a,b)=>a.date.localeCompare(b.date)),rows=[],keys=[];
+  E.forEach(e=>e.lines.forEach((x,i)=>{rows.push([i?'':e.date,i?'':e.ref,accName(x.a),x.dr,x.cr,i?'':e.narr]);keys.push(i?'':e.k||'')}));
   setExp('day-book-'+state.from+'-'+state.to,[['Date','Ref','Account','Debit','Credit','Narration'],...rows]);
   const td=r2(rows.reduce((s,r)=>s+r[3],0)),tc=r2(rows.reduce((s,r)=>s+r[4],0));
-  return tbl([['Date'],['Ref'],['Account'],['Debit',1],['Credit',1],['Narration']],rows.slice(0,1500).map(r=>[r[0]?dmy(r[0]):'',esc(r[1]),esc(r[2]),r[3]?fmt(r[3]):'',r[4]?fmt(r[4]):'',`<span style="white-space:normal">${esc(r[5])}</span>`]),['','','Total',fmt(td),fmt(tc),''])
+  return tbl([['Date'],['Ref'],['Account'],['Debit',1],['Credit',1],['Narration']],rows.slice(0,1500).map((r,i)=>[r[0]?dmy(r[0]):'',keys[i]?entLink(keys[i],r[1]):esc(r[1]),esc(r[2]),r[3]?fmt(r[3]):'',r[4]?fmt(r[4]):'',`<span style="white-space:normal">${esc(r[5])}</span>`]),['','','Total',fmt(td),fmt(tc),''])
   +(rows.length>1500?`<small style="color:var(--mut)">Showing the first 1,500 lines. Export CSV for all ${rows.length}.</small>`:'');
 };
 /* ---- cash flow statement (direct method) ---- */
@@ -4472,6 +4477,7 @@ function setup(){
    <div class="tools"><button onclick="saveBackupNow()">Save a backup now</button><button class="sec" onclick="exportBackup(true)">Backup with photos (one file)</button><button class="sec" onclick="exportExcel()">Export to Excel</button></div>
    <small style="color:var(--mut);display:block">The <b>Excel</b> file has one sheet each for customers, loans, items, transactions, stock movements, vouchers, accounts, trial balance and repledges. It cannot be imported back. To restore, use a backup (.json) file below, or copy one from <b>backups</b> over <b>gold-loan-data.json</b>.</small>
    ${restoreCard()}
+   ${missingCard()}
    <h3>Import from a backup file</h3>
    <p style="color:var(--mut);margin-top:0">Use this to bring in a backup file, for example from the Claude version or the first single-device version. Records are added or updated by their ID; nothing is deleted, so importing the same file twice is safe.</p>
    <input type="file" id="imp" accept=".json" onchange="importBackup(this.files[0]);this.value=''"><div id="impMsg" style="margin-top:8px"></div></div>
@@ -4960,7 +4966,7 @@ function faRowsFor(a,depth){const q=accQ();if(!q&&accFoldSet().has(a.id))return'
 /* ============ ADD ACCOUNT: the code's first digit sets the type ============ */
 // 1 = asset, 2 = liability, 3 = capital, 4 = income, 5 and above = expense (the numbering of the standard chart)
 const codeType=c=>{const d=String(c||'').trim()[0];return{1:'asset',2:'liability',3:'equity',4:'income',5:'expense',6:'expense',7:'expense',8:'expense',9:'expense'}[d]||''};
-function acCodeType(){const s=$('#acType'),c=$('#acCode');if(!s||!c||s.disabled||s.dataset.manual)return;const t=codeType(c.value);if(t&&s.value!==t){s.value=t;s.dispatchEvent(new Event('change'))}}
+function acCodeType(){const s=$('#acType'),c=$('#acCode');if(!s||!c||s.disabled||s.dataset.manual)return;const t=codeType(c.value);if(t&&s.value!==t){s.value=t;s.__auto=1;s.dispatchEvent(new Event('change'));s.__auto=0}}
 
 /* ============ CHART OF ACCOUNTS: search ============ */
 // Shows accounts whose code or name matches, with their main accounts for context, and fixed assets by name.
@@ -4972,6 +4978,117 @@ function accShow(a){if(!accQ())return true;if(accHit(a))return true;const A=acct
 function accSearchBox(){return`<input id="acQ" type="search" value="${esc(state.accQ||'')}" placeholder="Search code, account or asset…" aria-label="Search the chart of accounts" style="max-width:280px" oninput="state.accQ=this.value;clearTimeout(window.__acq);window.__acq=setTimeout(()=>{refresh();const x=$('#acQ');if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length)}},250)">${accQ()?` <button class="sec sm" onclick="state.accQ='';refresh()">Clear</button>`:''}`}
 function accSearchNote(){const q=accQ();if(!q)return'';const A=accts(),n=A.filter(accHit).length,f=(db.fixedassets||[]).filter(x=>faHit(x)&&faHeld(x.cat).some(([y])=>y.id===x.id)).length;
   return n||f?`<p style="margin:4px 0 0;color:var(--mut)">${n} account${n===1?'':'s'}${f?` and ${f} fixed asset${f===1?'':'s'}`:''} found for “${esc(state.accQ.trim())}”. Matches are in <b>bold gold</b>.</p>`:`<div class="warn">Nothing found for “${esc(state.accQ.trim())}”. Try part of the name or the code.</div>`}
+
+/* ============ LEDGERS: one click opens the entry behind a line ============ */
+function openEntry(k){k=String(k||'');const i=k.indexOf(':'),p=k.slice(0,i),id=k.slice(i+1);
+  if(p==='l'){const l=db.loans.find(l=>(l.txns||[]).some(t=>t.id===id));if(l)return viewLoan(l.id)}
+  if(p==='v'&&maps.vouchers.get(id))return printVoucher(id);
+  if(p==='r'){const r=db.repledges.find(r=>(r.txns||[]).some(t=>t.id===id));if(r)return viewRepledge(r.id)}
+  if((p==='fa'||p==='fax')&&maps.fixedassets.get(id))return faView(id);
+  if(p==='fad'){const a=id.split(':')[0];if(maps.fixedassets.get(a))return faView(a)}
+  if(p==='pp'&&maps.prepaids.get(id))return ppView(id);
+  if(p==='adv'||p==='advr'){state.hrTab='adv';location.hash='hr';return}
+  if(p==='pay'){state.hrTab='pay';location.hash='hr';return}
+  toast(p==='c'?'This line is from the old cash book. It has no separate screen.':'This entry was not found. It may have been deleted.');
+}
+const entLink=(k,text)=>k?`<a href="javascript:void 0" class="entLink" onclick="openEntry('${esc(k)}')" title="Open this entry">${esc(text||'—')}</a>`:esc(text);
+
+/* ============ SEARCHABLE DROPDOWNS ============ */
+// Every <select> gets a button that opens a list with a search box. The real <select> stays in the page
+// (invisible, under the button), so all existing code that reads or sets .value and onchange keeps working.
+// Add data-native to a <select> to keep the plain browser dropdown.
+const SS_MIN_SEARCH=6;   // lists shorter than this open without a search box
+let ssOpen=null;
+{const d=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value'),di=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'selectedIndex');
+  Object.defineProperty(HTMLSelectElement.prototype,'value',{configurable:true,enumerable:d.enumerable,get(){return d.get.call(this)},set(v){d.set.call(this,v);if(this.__ss)ssSync(this)}});
+  Object.defineProperty(HTMLSelectElement.prototype,'selectedIndex',{configurable:true,enumerable:di.enumerable,get(){return di.get.call(this)},set(v){di.set.call(this,v);if(this.__ss)ssSync(this)}});}
+function ssSync(sel){const b=sel.__ss;if(!b)return;const o=sel.options[sel.selectedIndex];b.querySelector('.ssTxt').textContent=o?o.text:'';b.title=o?o.text:'';b.disabled=sel.disabled;b.classList.toggle('ssDis',sel.disabled)}
+function ssEnhance(sel){
+  if(sel.__ss||sel.multiple||sel.size>1||sel.hasAttribute('data-native')||sel.closest('.ssPop'))return;
+  const w=document.createElement('span');w.className='ssWrap';const cs=getComputedStyle(sel);w.style.display=cs.display==='inline-block'||cs.display==='inline'?'inline-block':'block';
+  if(sel.style.width)w.style.width=sel.style.width;if(sel.style.maxWidth)w.style.maxWidth=sel.style.maxWidth;if(sel.style.flex)w.style.flex=sel.style.flex;
+  sel.parentNode.insertBefore(w,sel);w.appendChild(sel);sel.classList.add('ssNative');sel.tabIndex=-1;sel.setAttribute('aria-hidden','true');
+  const b=document.createElement('button');b.type='button';b.className='ssBtn';b.setAttribute('role','combobox');b.setAttribute('aria-haspopup','listbox');b.setAttribute('aria-expanded','false');
+  const lab=sel.id&&document.querySelector(`label[for="${CSS.escape(sel.id)}"]`);if(lab){if(!lab.id)lab.id='lb_'+sel.id;b.setAttribute('aria-labelledby',lab.id);lab.addEventListener('click',e=>{e.preventDefault();b.focus()})}else if(sel.getAttribute('aria-label'))b.setAttribute('aria-label',sel.getAttribute('aria-label'));
+  b.innerHTML='<span class="ssTxt"></span><span class="ssArr" aria-hidden="true">▾</span>';w.appendChild(b);sel.__ss=b;b.__sel=sel;
+  b.addEventListener('click',()=>ssOpen&&ssOpen.sel===sel?ssClose():ssShow(sel));
+  b.addEventListener('keydown',e=>{if(['ArrowDown','ArrowUp','Enter',' ','F4'].includes(e.key)||(e.altKey&&e.key==='ArrowDown')){e.preventDefault();ssShow(sel)}else if(e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();ssShow(sel,e.key)}});
+  sel.addEventListener('change',()=>ssSync(sel));sel.addEventListener('focus',()=>b.focus());
+  new MutationObserver(()=>ssSync(sel)).observe(sel,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled']});
+  ssSync(sel);
+}
+function ssItems(sel){const L=[];for(const el of sel.children){if(el.tagName==='OPTGROUP'){L.push({g:el.label});for(const o of el.children)if(o.tagName==='OPTION'&&!o.hidden)L.push({o,dis:o.disabled||el.disabled})}else if(el.tagName==='OPTION'&&!el.hidden)L.push({o:el,dis:el.disabled})}return L}
+function ssShow(sel,typed){
+  ssClose();if(sel.disabled)return;const b=sel.__ss,items=ssItems(sel),nOpt=items.filter(x=>x.o).length,search=nOpt>=SS_MIN_SEARCH||!!typed;
+  const p=document.createElement('div');p.className='ssPop';p.setAttribute('role','listbox');
+  p.innerHTML=`${search?`<div class="ssSearch"><input type="search" placeholder="Search…" aria-label="Search the list" autocomplete="off"></div>`:''}<div class="ssList"></div>`;
+  document.body.appendChild(p);const inp=p.querySelector('input'),list=p.querySelector('.ssList');
+  ssOpen={sel,p,b,inp,list,items,act:-1};b.setAttribute('aria-expanded','true');
+  const draw=()=>{const q=inp?inp.value.trim().toLowerCase():'',parts=q.split(/\s+/).filter(Boolean);let html='',pend=null,n=0;
+    ssOpen.vis=[];
+    for(const it of items){if(it.g!==undefined){pend=it.g;continue}const t=it.o.text,tl=t.toLowerCase();if(parts.length&&!parts.every(w=>tl.includes(w)))continue;
+      if(pend!==null){html+=`<div class="ssGrp">${esc(pend)}</div>`;pend=null}
+      let h=esc(t);if(parts.length){const w=parts[0],i=tl.indexOf(w);if(i>=0)h=esc(t.slice(0,i))+'<mark>'+esc(t.slice(i,i+w.length))+'</mark>'+esc(t.slice(i+w.length))}
+      html+=`<div class="ssOpt${it.dis?' ssOff':''}${it.o.selected?' ssSel':''}" role="option" aria-selected="${it.o.selected}" data-n="${n}">${h||'&nbsp;'}</div>`;ssOpen.vis.push(it);n++}
+    list.innerHTML=html||'<div class="ssNone">Nothing found</div>';
+    const si=ssOpen.vis.findIndex(x=>x.o.selected&&!x.dis);ssOpen.act=parts.length?ssOpen.vis.findIndex(x=>!x.dis):si;ssMark(true)};
+  ssOpen.draw=draw;draw();
+  list.addEventListener('mousedown',e=>e.preventDefault());
+  list.addEventListener('click',e=>{const d=e.target.closest('.ssOpt');if(!d||d.classList.contains('ssOff'))return;ssPick(+d.dataset.n)});
+  list.addEventListener('mousemove',e=>{const d=e.target.closest('.ssOpt');if(d&&!d.classList.contains('ssOff')&&+d.dataset.n!==ssOpen.act){ssOpen.act=+d.dataset.n;ssMark(false)}});
+  const key=e=>{const o=ssOpen;if(!o)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const s=e.key==='ArrowDown'?1:-1;let i=o.act;for(let k=0;k<o.vis.length;k++){i=(i+s+o.vis.length)%o.vis.length;if(!o.vis[i].dis)break}o.act=i;ssMark(true)}
+    else if(e.key==='Enter'){e.preventDefault();if(o.act>=0)ssPick(o.act)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();ssClose(true)}else if(e.key==='Tab'){ssClose()}};
+  if(inp){inp.addEventListener('input',draw);inp.addEventListener('keydown',key);if(typed)inp.value=typed,draw()}else p.addEventListener('keydown',key);
+  p.tabIndex=-1;ssPlace();ssMark(true);
+  if(inp&&(typed||!matchMedia('(pointer:coarse)').matches))inp.focus();else p.focus();
+}
+function ssMark(scroll){const o=ssOpen;if(!o)return;o.list.querySelectorAll('.ssOpt').forEach(d=>d.classList.toggle('ssAct',+d.dataset.n===o.act));if(scroll){const L=o.list,a=L.querySelector('.ssAct')||L.querySelector('.ssSel');if(a){const y=a.offsetTop,h=a.offsetHeight;if(y<L.scrollTop)L.scrollTop=y-4;else if(y+h>L.scrollTop+L.clientHeight)L.scrollTop=y+h-L.clientHeight+4}}}
+function ssPick(n){const o=ssOpen;if(!o)return;const it=o.vis[n];if(!it||it.dis)return;const sel=o.sel,ch=sel.value!==it.o.value;ssClose(true);if(!ch)return;
+  sel.value=it.o.value;sel.dispatchEvent(new Event('input',{bubbles:true}));sel.dispatchEvent(new Event('change',{bubbles:true}))}
+function ssClose(refocus){const o=ssOpen;if(!o)return;ssOpen=null;o.p.remove();o.b.setAttribute('aria-expanded','false');if(refocus&&o.b.isConnected)o.b.focus()}
+function ssPlace(){const o=ssOpen;if(!o)return;if(!o.b.isConnected)return ssClose();const r=o.b.getBoundingClientRect(),W=Math.max(r.width,240),vw=innerWidth,vh=innerHeight,below=vh-r.bottom-8,above=r.top-8,up=below<220&&above>below,H=Math.min(340,Math.max(140,up?above:below));
+  Object.assign(o.p.style,{left:Math.max(6,Math.min(r.left,vw-W-6))+'px',width:Math.min(W,vw-12)+'px',maxHeight:H+'px',top:up?'':(r.bottom+4)+'px',bottom:up?(vh-r.top+4)+'px':''})}
+document.addEventListener('mousedown',e=>{if(ssOpen&&!ssOpen.p.contains(e.target)&&!ssOpen.b.contains(e.target))ssClose()},true);
+addEventListener('resize',ssPlace);document.addEventListener('scroll',e=>{if(ssOpen&&!ssOpen.p.contains(e.target))ssPlace()},true);
+function ssScan(root){if(root.tagName==='SELECT')ssEnhance(root);else if(root.querySelectorAll)root.querySelectorAll('select').forEach(ssEnhance)}
+new MutationObserver(M=>{for(const m of M)for(const n of m.addedNodes)if(n.nodeType===1)ssScan(n);if(ssOpen&&!ssOpen.b.isConnected)ssClose()}).observe(document.documentElement,{childList:true,subtree:true});
+ssScan(document.body);
+
+/* ============ SAFE MERGING: an out-of-date copy can no longer delete records ============ */
+// A record missing from another computer's file is only treated as deleted there when that file's change
+// history says it was deleted. Old copies of the app (no change history) drop records they don't know about;
+// those records are kept. Sections a copy doesn't know at all are kept too, and carried in the file.
+function devLabel(){const u=navigator.userAgent||'',os=/Android/i.test(u)?'Android phone':/iPhone|iPad/i.test(u)?'iPhone':/Windows/i.test(u)?'Windows computer':/Mac/i.test(u)?'Mac':'device';return os+(WEB?' · website':' · computer file')}
+let fileExtra={},oldWriter=null;const keptWarned=new Set();
+function noteFile(t){if(!t||typeof t!=='object')return;
+  const ex={};for(const [k,v] of Object.entries(t))if(Array.isArray(v)&&!COLS.includes(k)&&k!=='revs')ex[k]=v;fileExtra=ex;
+  if(t.savedAt&&(!t.build||buildKey(t.build)<buildKey(APP_BUILD))&&(!oldWriter||t.savedAt>oldWriter.at))oldWriter={build:t.build||'before 01-01-2027',by:t.by||'',dev:t.dev||'',at:t.savedAt}}
+{const _ad2=applyData;applyData=function(d){try{noteFile(d)}catch(e){}return _ad2.apply(this,arguments)}}
+{const _mi2=mergeIn;mergeIn=function(t){try{noteFile(t)}catch(e){}const r=_mi2.apply(this,arguments);
+  try{const K=(r&&r.keptDel||[]).filter(x=>!keptWarned.has(x.c+'/'+x.id));K.forEach(x=>keptWarned.add(x.c+'/'+x.id));
+    if(K.length){const L=K.slice(0,5).map(x=>(AUD_NAME[x.c]||x.c)+' '+x.label).join(', ')+(K.length>5?` and ${K.length-5} more`:'');
+      addAlert(`An out-of-date copy of the app${t&&t.by?' (used by '+t.by+')':''} saved the data without ${K.length} record${K.length===1?'':'s'}: ${L}. ${K.length===1?'It was':'They were'} kept. Update that computer or phone (see the message on the dashboard).`);toast('Kept '+K.length+' record'+(K.length===1?'':'s')+' that an old copy of the app left out')}}catch(e){}
+  return r}}
+function oldCopyNote(){const o=oldWriter;if(!o||!db.loans.length)return'';
+  return`<div class="warn" style="background:#fdecea;border-color:#f3b8b2"><b>An out-of-date copy of the app is still saving your data.</b> Last save from it: ${esc(String(o.at).slice(0,16).replace('T',' '))} UTC${o.by?' by <b>'+esc(o.by)+'</b>':''}${o.dev?' on '+esc(o.dev):''} (version ${esc(o.build)}). Old copies can leave out newer records such as parties, prepaid expenses and fixed assets. This version keeps them, but please update that copy: open the website there and tap <b>Load new version</b>, or replace the computer file with the new one. On phones, close the app fully and open it again.</div>`}
+
+/* ============ FIND RECORDS MISSING SINCE A BACKUP ============ */
+async function findMissing(){if(!need('admin'))return;const box=$('#fmMsg');box.innerHTML='Reading the backups…';
+  try{const bh=await dirH.getDirectoryHandle('backups',{create:true}),F=[];for await(const [n,h] of bh.entries())if(h.kind==='file'&&/^gold-loan-data-.*\.json$/.test(n))F.push([n,h]);F.sort((a,b)=>a[0].localeCompare(b[0]));
+    const del=new Set((db.audit||[]).filter(e=>e.act==='del').map(e=>e.col+'/'+e.rid)),found=new Map();let read=0,bad=0;
+    for(const [n,h] of F){let d;try{d=JSON.parse(await (await h.getFile()).text());read++}catch(e){bad++;continue}
+      for(const c of COLS){if(c==='audit'||!Array.isArray(d[c]))continue;for(const o of d[c]){if(!o||!o.id||maps[c].has(o.id)||del.has(c+'/'+o.id))continue;found.set(c+'/'+o.id,{c,o,last:n.replace(/^gold-loan-data-|\.json$/g,'')})}}}
+    window.__missing=[...found.values()].filter(x=>!['alerts','locks','recon'].includes(x.c));
+    const L=window.__missing;
+    box.innerHTML=!L.length?`<div class="warn" style="background:#e9f6ef;border-color:#9fd6b8">Nothing is missing. Every record in the ${read} backup${read===1?'':'s'} is still in your data${bad?` (${bad} backup${bad===1?'':'s'} could not be opened)`:''}.</div>`
+     :`<p>${L.length} record${L.length===1?'':'s'} ${L.length===1?'is':'are'} in a backup but not in your data now, and no one deleted ${L.length===1?'it':'them'} in this app. Tick the ones to put back. If you already entered one again, leave it unticked.</p>
+      <div class="tw"><table id="fmT"><thead><tr><th></th><th>Type</th><th>Record</th><th>Last seen in backup</th></tr></thead><tbody>${L.map((x,i)=>`<tr><td><input type="checkbox" class="fmChk" value="${i}" style="width:auto"></td><td>${esc(AUD_NAME[x.c]||x.c)}</td><td><b>${esc(audLabel(x.c,x.o))}</b>${x.o.date||x.o.paid?`<br><small style="color:var(--mut)">${dmy(x.o.date||x.o.paid)}${x.o.amount||x.o.cost?' · '+money(x.o.amount||x.o.cost):''}</small>`:''}</td><td>${esc(x.last)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="tools"><button onclick="restoreMissing()">Put back the ticked records</button></div>`;
+  }catch(e){box.innerHTML='<div class="warn">Could not read the backups folder: '+esc((e&&e.message)||e)+'</div>'}}
+async function restoreMissing(){if(!need('admin'))return;const L=window.__missing||[],pick=[...document.querySelectorAll('.fmChk:checked')].map(x=>L[+x.value]).filter(Boolean);if(!pick.length)return toast('Tick at least one record');
+  if(!await ask(`Put back ${pick.length} record${pick.length===1?'':'s'}?`,'Put back'))return;
+  for(const x of pick){const o=JSON.parse(JSON.stringify(x.o));delete o._u;delete o._by;addDoc(x.c,o)}save();toast(pick.length+' record'+(pick.length===1?'':'s')+' put back');findMissing()}
+function missingCard(){return`<div id="fmCard"><h3>Find records missing since a backup</h3><p style="color:var(--mut);margin-top:0">Looks through every backup for records (parties, prepaid expenses, fixed assets, vouchers, loans…) that are no longer in your data and were not deleted in this app, and lets you put them back.</p><div class="tools"><button class="sec" onclick="findMissing()">Find missing records</button></div><div id="fmMsg"></div></div>`}
 
 const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,hr,accounts,reports,setup,audit:auditPage};
 const AFTER={newloan:()=>{renderItems();if(draft.schemeId&&$('#nScheme'))applyScheme();calcNew();showCustMode()}};
