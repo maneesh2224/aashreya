@@ -1203,7 +1203,7 @@ function loanEditsHTML(l){
 /* ============ APP VERSION AND UPDATES ============ */
 // The website can be kept by the browser for a while after a new index.html is uploaded. The app checks for a newer
 // version every few minutes and offers to load it, and Settings shows which version is running.
-const APP_BUILD='01-01-2027 23:30';
+const APP_BUILD='02-01-2027 00:05';
 let newBuild='';
 let selfUp=false;
 async function checkUpdate(){
@@ -4670,7 +4670,7 @@ function tallyHTML(){
   return`<p style="color:var(--mut);margin-top:0">Count the cash at closing time. The software compares it with the cash book and records any shortage or excess.</p>
   <div class="row"><div><label for="tlDate">Date</label><input type="date" id="tlDate" value="${D}" max="${today()}" onchange="state.tlDate=this.value;refresh()"></div>
    <div><label for="tlAcc">Cash ledger</label><select id="tlAcc" onchange="state.tlAcc=this.value;refresh()">${L.map(a=>`<option value="${esc(a.id)}" ${a.id===A?'selected':''}>${esc(a.name)}</option>`).join('')}</select></div></div>
-  ${ex?`<div class="warn" style="background:#e9f6ef;border-color:#9fd6b8"><b>Tally saved</b> by ${esc(ex.by||'')} at ${esc(String(ex.at||'').slice(11,16))}${vc?` · difference posted as voucher <b>${esc(vc.no)}</b>`:''}. You can correct it and save again. <button class="sec sm" onclick="printTally('${esc(ex.id)}')">Print day-end report</button></div>`:''}
+  ${ex?`<div class="warn" id="tlSaved" style="background:#e9f6ef;border-color:#9fd6b8"><b>${state.tlEditing===ex.id?'Editing the tally of '+dmy(ex.date):'Tally saved'}</b> by ${esc(ex.by||'')} at ${esc(String(ex.at||'').slice(11,16))}${vc?` · difference posted as voucher <b>${esc(vc.no)}</b>`:''}. To correct it, change the counts or the note below and press <b>Save changes</b>${vc?' (the voucher is corrected too)':''}. To change the date or the ledger, delete it and count again. <button class="sec sm" onclick="printTally('${esc(ex.id)}')">Print day-end report</button> <button class="red sm" onclick="delTally('${esc(ex.id)}')">Delete this tally</button></div>`:''}
   <div class="dgrid"><div class="card tw"><table id="tlDen"><thead><tr><th>Denomination</th><th class="n" style="width:110px">Count</th><th class="n">Amount</th></tr></thead><tbody>
    ${DENOMS.map(([k,v,l])=>`<tr><td>${l}</td><td class="n"><input type="number" min="0" step="1" inputmode="numeric" id="tl_${k}" data-v="${v}" value="${den[k]||''}" oninput="tlCalc()" style="width:100px;text-align:right"></td><td class="n" id="tla_${k}">${den[k]?fmt(den[k]*v):''}</td></tr>`).join('')}
    </tbody><tfoot><tr><th>Total counted</th><th class="n" id="tlPcs"></th><th class="n" id="tlCounted">—</th></tr></tfoot></table></div>
@@ -4682,7 +4682,7 @@ function tallyHTML(){
    ${mayPost?`<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:500"><input type="checkbox" id="tlPost" style="width:auto" ${!ex||ex.vid?'checked':''}> Post any difference to "Cash Short / Excess" so the cash book matches the count</label>`:''}
    <p id="tlErr" style="color:var(--red)"></p><div class="tools"><button onclick="saveTally()">${ex?'Save changes':'Save tally'}</button></div></div></div>
   <h3>Earlier tallies</h3><div class="card tw"><table><thead><tr><th>Date</th><th>Ledger</th><th class="n">Books</th><th class="n">Counted</th><th class="n">Difference</th><th>By</th><th></th></tr></thead><tbody>${
-   hist.length?hist.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(accName(t.acc))}</td><td class="n">${fmt(t.book)}</td><td class="n">${fmt(t.counted)}</td><td class="n" style="color:${t.diff<0?'var(--red)':t.diff>0?'#087443':'inherit'}">${t.diff?(t.diff>0?'+':'')+fmt(t.diff):'Tallied'}</td><td>${esc(t.by||'')}</td><td class="nw"><button class="sec sm" onclick="state.tlDate='${t.date}';state.tlAcc='${esc(t.acc)}';refresh()">Open</button> <button class="sec sm" onclick="printTally('${esc(t.id)}')">Print</button></td></tr>`).join(''):'<tr><td colspan="7" style="color:var(--mut)">No tally saved yet.</td></tr>'}</tbody></table></div>`;
+   hist.length?hist.map(t=>`<tr><td>${dmy(t.date)}</td><td>${esc(accName(t.acc))}</td><td class="n">${fmt(t.book)}</td><td class="n">${fmt(t.counted)}</td><td class="n" style="color:${t.diff<0?'var(--red)':t.diff>0?'#087443':'inherit'}">${t.diff?(t.diff>0?'+':'')+fmt(t.diff):'Tallied'}</td><td>${esc(t.by||'')}</td><td class="nw"><button class="sec sm" onclick="tlEdit('${esc(t.id)}')">Edit</button> <button class="sec sm" onclick="printTally('${esc(t.id)}')">Print</button> <button class="red sm" onclick="delTally('${esc(t.id)}')" aria-label="Delete the tally of ${dmy(t.date)}">Delete</button></td></tr>`).join(''):'<tr><td colspan="7" style="color:var(--mut)">No tally saved yet.</td></tr>'}</tbody></table></div>`;
 }
 const tlRead=()=>{const den={};let tot=0,pcs=0;for(const [k,v] of DENOMS){const el=$('#tl_'+k);const n=Math.max(0,Math.floor(+((el&&el.value)||0)));if(n){den[k]=n;tot+=n*v;pcs+=n}}return{den,tot:r2(tot),pcs}};
 function tlCalc(){const {den,tot,pcs}=tlRead();for(const [k,v] of DENOMS){const c=$('#tla_'+k);if(c)c.textContent=den[k]?fmt(den[k]*v):''}
@@ -4702,7 +4702,7 @@ async function saveTally(){if(!need('cash_tally'))return;
   if(wantV){seedChart();ensureAP();const cd=SA('cashdiff'),amt=Math.abs(diff),lines=diff<0?[{a:cd,dr:amt,cr:0},{a:A,dr:0,cr:amt}]:[{a:A,dr:amt,cr:0},{a:cd,dr:0,cr:amt}];
     const v={id:oldV?oldV.id:uid(),no:oldV?oldV.no:nextVoucherNo('journal'),type:'journal',date:D,narr:`Cash ${diff<0?'short':'excess'} at day-end tally ${dmy(D)}${note?' — '+note:''}`,lines,att:[],by:meName(),tally:1};addDoc('vouchers',v);vid=v.id}
   const rec={id:ex?ex.id:uid(),date:D,acc:A,book,den,counted:tot,diff,note,by:meName(),at:nowLocal(),vid};
-  addDoc('tallies',rec);save();toast(diff?`Tally saved: cash ${diff<0?'short':'excess'} ${money(Math.abs(diff))}`:'Tally saved: cash matches the books');refresh();
+  addDoc('tallies',rec);state.tlEditing='';save();toast(diff?`Tally saved: cash ${diff<0?'short':'excess'} ${money(Math.abs(diff))}`:'Tally saved: cash matches the books');refresh();
 }
 function printTally(id){const t=maps.tallies.get(id);if(!t)return;const v=t.vid&&maps.vouchers.get(t.vid),dy=tallyDay(t.date,t.acc,t);
   showDoc(`${head()}<h3 style="text-align:center">DAY-END CASH TALLY · ${dmy(t.date)}</h3><p>Ledger: <b>${esc(accName(t.acc))}</b> &nbsp; Counted by: <b>${esc(t.by||'')}</b> at ${esc(String(t.at||'').slice(11,16))}</p>
@@ -5089,6 +5089,28 @@ async function restoreMissing(){if(!need('admin'))return;const L=window.__missin
   if(!await ask(`Put back ${pick.length} record${pick.length===1?'':'s'}?`,'Put back'))return;
   for(const x of pick){const o=JSON.parse(JSON.stringify(x.o));delete o._u;delete o._by;addDoc(x.c,o)}save();toast(pick.length+' record'+(pick.length===1?'':'s')+' put back');findMissing()}
 function missingCard(){return`<div id="fmCard"><h3>Find records missing since a backup</h3><p style="color:var(--mut);margin-top:0">Looks through every backup for records (parties, prepaid expenses, fixed assets, vouchers, loans…) that are no longer in your data and were not deleted in this app, and lets you put them back.</p><div class="tools"><button class="sec" onclick="findMissing()">Find missing records</button></div><div id="fmMsg"></div></div>`}
+
+/* ============ DAY-END CASH TALLY: delete a wrong tally ============ */
+async function delTally(id){if(!need('cash_tally'))return;const t=maps.tallies.get(id);if(!t)return;const v=t.vid&&maps.vouchers.get(t.vid);
+  if(!await ask(`Delete the cash tally of ${dmy(t.date)} (${accName(t.acc)})?${v?`\n\nIts shortage / excess voucher ${v.no} is deleted too, so the cash book goes back to the figure before the tally.`:''}\n\nThe change history keeps a record of it.`,'Delete'))return;
+  if(v){if(!await lockGuard(t.date,'delete cash tally'))return;maps.vouchers.delete(v.id);db.vouchers=[...maps.vouchers.values()]}
+  maps.tallies.delete(id);db.tallies=[...maps.tallies.values()];save();toast('Cash tally deleted');refresh()}
+
+function tlEdit(id){const x=maps.tallies.get(id);if(!x)return;state.tlDate=x.date;state.tlAcc=x.acc;state.tlEditing=id;refresh();setTimeout(()=>{const b=$('#tlSaved');if(b)b.scrollIntoView({block:'center'});const f=$('#tl_n500');if(f)f.focus()},60)}
+
+/* ============ MESSAGE TO OUT-OF-DATE COPIES ============ */
+// Old copies of the app show every open alert from the shared data file. This version keeps one alert
+// (id 'upd-notice') asking them to update, and hides it here, so only people on an old copy see it.
+const UPD_ID='upd-notice';
+function updNoticeText(){return`⚠ THIS COPY OF THE APP IS OUT OF DATE. Please stop using it. Open the new version: https://maneesh2224.github.io/aashreya/ — on the office computer, replace "AASHREYA Gold Loan Manager.html" in the OneDrive folder with the new file. Current version: ${APP_BUILD}. (If you can read this, your copy is old.)`}
+function ensureUpdNotice(){try{if(boot!=='ready'||!maps.alerts)return;const a=maps.alerts.get(UPD_ID),txt=updNoticeText();
+  if(!a){addDoc('alerts',{id:UPD_ID,d:new Date().toISOString(),text:txt,by:'',done:false,upd:true});return true}
+  const theirs=(/Current version: ([0-9: -]+?)\. /.exec(a.text||'')||[])[1]||'';let ch=false;
+  if(a.done){a.done=false;delete a.doneBy;delete a.doneOn;a.d=new Date().toISOString();ch=true}          // someone on an old copy pressed Done: show it again
+  if(a.text!==txt&&buildKey(APP_BUILD)>buildKey(theirs)){a.text=txt;ch=true}                              // only a newer version rewrites it
+  if(!a.upd){a.upd=true;ch=true}return ch}catch(e){}return false}
+{const _lb=localBanner;localBanner=function(){const keep=db.alerts;try{db.alerts=(keep||[]).filter(a=>!a.upd&&a.id!==UPD_ID);return _lb.apply(this,arguments)}finally{db.alerts=keep}}}
+{const _s3=save;save=function(){try{ensureUpdNotice()}catch(e){}return _s3.apply(this,arguments)}}
 
 const PAGES={dash,newloan,loans,customers,overdue,stock,repledge,hr,accounts,reports,setup,audit:auditPage};
 const AFTER={newloan:()=>{renderItems();if(draft.schemeId&&$('#nScheme'))applyScheme();calcNew();showCustMode()}};
